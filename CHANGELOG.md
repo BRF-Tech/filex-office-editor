@@ -16,6 +16,23 @@ update.
 - vitest 5.1.2 (was 5.1.1).
 - playwright-core 1.65.2 (was 1.65.1).
 
+### Fixed
+
+- **Pictures in Print and Download as PDF.** Every picture of a document -
+  a workbook's, a document's or a presentation's; PNG, JPEG or with
+  transparency - came out of Print and Download as PDF as a black box, and
+  the PDF held no image at all (reported on 0.4.0 and 0.5.3; the editor of
+  every release draws pictures this way). The editor's drawing of the
+  pages names a picture by the address it holds it at; this app hands it
+  each picture at a `blob:` address of the page, and x2t cannot read one.
+  The drawing now names a picture of the document by its name in the
+  document (`media/image1.png`), the file x2t is given with it, as a
+  Document Server's editor does - a picture inserted while editing too.
+  The browser run prints a document, a workbook and a presentation with a
+  picture in each browser and checks the PDF holds it as an image
+  (`picturesRun`). Reported, with files that show it, by @martin-mirantes
+  ([#13](https://github.com/BRF-Tech/filex-office-editor/issues/13)).
+
 ## [0.5.3] - 2026-11-11
 
 For filex 0.57.0 or later, as 0.5.2, asking for the same permissions:

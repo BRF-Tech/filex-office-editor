@@ -39,6 +39,9 @@
 //     in the editor's own document the formula is in the line where the
 //     frame is - at the end of the first sentence, between the words of the
 //     second - and no floating shape (formulaRun, #220);
+//   - a picture, once per engine for each kind (pictures.docx, .xlsx, .pptx,
+//     a PNG each): Print hands filex a PDF with the picture in it as an
+//     image, not a black box (picturesRun, GitHub #13);
 //   - x2t stopping, once per engine: a document x2t stops on (stops.docx, an
 //     OFD package under a .docx name) ends the opening with the app's own
 //     error, in the person's language and with why, and the page stays
@@ -75,7 +78,7 @@
 // chromium firefox webkit), node scripts/build-app.mjs and
 // node e2e/make-docs.mjs. Writes dist/e2e-report.json; exit 1 on a failure.
 //
-//   node e2e/run.mjs [--engines chromium,firefox,webkit] [--docs blank.docx,...] [--shots] [--keep] [--no-settings] [--no-phone] [--no-formula] [--no-stop] [--no-encrypted] [--no-together] [--no-about]
+//   node e2e/run.mjs [--engines chromium,firefox,webkit] [--docs blank.docx,...] [--shots] [--keep] [--no-settings] [--no-phone] [--no-formula] [--no-pictures] [--no-stop] [--no-encrypted] [--no-together] [--no-about]
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -129,6 +132,7 @@ function args(argv) {
     settings: true,
     phone: true,
     formula: true,
+    pictures: true,
     stop: true,
     encrypted: true,
     together: true,
@@ -144,6 +148,7 @@ function args(argv) {
     else if (a === '--no-settings') o.settings = false;
     else if (a === '--no-phone') o.phone = false;
     else if (a === '--no-formula') o.formula = false;
+    else if (a === '--no-pictures') o.pictures = false;
     else if (a === '--no-stop') o.stop = false;
     else if (a === '--no-encrypted') o.encrypted = false;
     else if (a === '--no-together') o.together = false;
@@ -170,13 +175,14 @@ async function until(what, fn, ms) {
   throw new Error(`timed out (${ms / 1000} s) waiting for ${what}${last instanceof Error ? `: ${last.message}` : ''}`);
 }
 
-/** A PDF's pages and embedded fonts, read from its objects (a check, not a parser). */
+/** A PDF's pages, embedded fonts and images, read from its objects (a check, not a parser). */
 function pdfFacts(bytes) {
   const text = bytes.toString('latin1');
   return {
     pdf: text.startsWith('%PDF-'),
     pages: (text.match(/\/Type\s*\/Page(?![a-zA-Z])/g) ?? []).length,
     fonts: (text.match(/\/FontFile[23]?\b/g) ?? []).length,
+    images: (text.match(/\/Subtype\s*\/Image\b/g) ?? []).length,
   };
 }
 
@@ -1376,6 +1382,45 @@ async function formulaRun(browser, server, engine, doc) {
   return r;
 }
 
+/** The documents of picturesRun: each with one PNG picture (make-docs.mjs). */
+const PICTURE_DOCS = ['pictures.docx', 'pictures.xlsx', 'pictures.pptx'];
+
+/**
+ * Once per engine and kind (GitHub #13): a document with a picture, printed.
+ * The editor's drawing named a picture this page hands it by its blob:
+ * address, which x2t cannot read: the PDF had a black box in its place and
+ * no image in it. Now it names it media/<name>, the file x2t is given.
+ */
+async function picturesRun(browser, server, engine, doc) {
+  const tag = `${engine}-${doc.replace(/\W/g, '_')}`;
+  const r = { engine, doc: `${doc} (printed with its picture)`, ok: false, steps: [], problems: [], notes: [] };
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light' });
+  const page = await ctx.newPage();
+  const t0 = Date.now();
+  const step = (name, extra) => r.steps.push({ name, ms: Date.now() - t0, ...(extra ?? {}) });
+  try {
+    await page.goto(`${server.origin}/?doc=${encodeURIComponent(doc)}&locale=tr&tag=${tag}`);
+    await viewReady(page, 'editor');
+    step('opened');
+    await exportsSettled(editorFrame(page));
+    await editorFrame(page).evaluate(() => {
+      const api = (window.Asc && window.Asc.editor) || window.editor;
+      api.asc_Print(new window.Asc.asc_CDownloadOptions(null, true));
+    });
+    const printed = await nextFile(server, tag, 0, 'the PDF to print');
+    const facts = pdfFacts(readFileSync(printed.file));
+    step('print', { bytes: printed.size, ...facts });
+    r.pdf = facts;
+    if (printed.how !== 'print' || !facts.pdf) r.problems.push(`Print gave filex ${printed.how} ${printed.name}`);
+    if (facts.images < 1) r.problems.push(`the printed PDF has no image: the picture is not in it (${JSON.stringify(facts)})`);
+  } catch (e) {
+    r.problems.push(String(e?.message ?? e).slice(0, 400));
+  }
+  r.ok = r.problems.length === 0;
+  await ctx.close();
+  return r;
+}
+
 /**
  * Once per engine: a document of an encrypted folder. filex 0.56
  * (`enc=folder`): the harness holds the document as filex's explorer
@@ -1730,6 +1775,11 @@ async function main() {
       }
       for (const doc of o.formula ? ['formula.odt', 'formula-nostyle.odt'] : []) {
         const r = await formulaRun(browser, server, engine, doc);
+        report.results.push(r);
+        console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${r.doc}${r.ok ? '' : `: ${r.problems.join('; ')}`}`);
+      }
+      for (const doc of o.pictures ? PICTURE_DOCS : []) {
+        const r = await picturesRun(browser, server, engine, doc);
         report.results.push(r);
         console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${r.doc}${r.ok ? '' : `: ${r.problems.join('; ')}`}`);
       }

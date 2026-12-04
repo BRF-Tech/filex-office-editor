@@ -39,7 +39,7 @@ import { RelaySession } from '../relay-session';
 import { LocalSession } from '../session';
 import { pickSettings, readSettings } from '../settings';
 import { BridgeSocketPort, createSocketIo, installSocketIo } from '../shim';
-import { loadedFonts, retry, takeOverDownloads, trimDownloadFormats, type ExportJob } from './export';
+import { keepPicturesLocal, loadedFonts, retry, takeOverDownloads, trimDownloadFormats, type ExportJob } from './export';
 import { holdScripts } from './hold';
 import { keepImagesInPage, uploadAnswer } from './images';
 import { keepLiveViewing, webAppsChoseFast } from './live-viewer';
@@ -332,6 +332,19 @@ async function onSnapshot(id: number): Promise<void> {
   }
 }
 
+/**
+ * The media/ name of a picture of the document by the blob: address the
+ * editor holds it at (export.ts keepPicturesLocal): one snapshotMedia hands
+ * x2t, so a PDF's drawing can name it. Null for any other address.
+ */
+function mediaKeyOf(url: string): string | null {
+  const urls = documentRegistry()?.getUrls() ?? documentUrls;
+  for (const [key, u] of Object.entries(urls)) {
+    if (u === url && key.startsWith('media/') && MEDIA_NAME.test(key.slice('media/'.length))) return key;
+  }
+  return null;
+}
+
 /** "Download as" or Print in the editor: the app page writes it (frame/export.ts). */
 async function onExport(job: ExportJob, done: () => void): Promise<void> {
   const api = editorApi();
@@ -363,6 +376,8 @@ function onExported(id: number): void {
 // phone app's Download page is its own (what x2t does not write here is
 // refused, and the app page says so).
 if (!phoneApp) retry(() => trimDownloadFormats(win, kind));
+// A PDF's drawing names the document's pictures by their media/ names.
+retry(() => keepPicturesLocal(win, mediaKeyOf));
 retry(() =>
   takeOverDownloads(
     win,

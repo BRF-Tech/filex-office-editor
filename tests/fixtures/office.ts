@@ -6,10 +6,13 @@
 // presentation, each with Turkish text (the letters outside Latin-1 - ğ Ğ
 // ı İ ş Ş - as well as ç ö ü), bold and italic runs, a table, a number, a
 // formula, a sheet named in Turkish; a Word document with an EMF picture,
-// and csv lines in legacy code pages. Readers below take the same things
-// back out of what x2t returns.
+// each of the three with a PNG picture (pngPicture), and csv lines in legacy
+// code pages. Readers below take the same things back out of what x2t
+// returns.
 
-import { readZip, writeZip } from '../../scripts/lib/zip.mjs';
+import { deflateSync } from 'node:zlib';
+
+import { crc32, readZip, writeZip } from '../../scripts/lib/zip.mjs';
 
 export const TR = {
   title: 'Şifreli belge: Iğdır, İzmir ve Çanakkale',
@@ -136,6 +139,88 @@ export function pptx(): Uint8Array {
     'ppt/slides/_rels/slide1.xml.rels': rels([['rId1', 'slideLayout', '../slideLayouts/slideLayout1.xml']]),
     'ppt/theme/theme1.xml': THEME,
   });
+}
+
+/** A picture for the documents below: its bytes, its file extension, its type. */
+export interface Picture {
+  bytes: Uint8Array;
+  ext: string;
+  contentType: string;
+}
+
+/** A PNG of one colour with an alpha channel (colour type 6), `rgba` 0-255 each. */
+export function pngPicture(width: number, height: number, rgba: [number, number, number, number]): Picture {
+  const raw = Buffer.alloc((width * 4 + 1) * height);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) raw.set(rgba, y * (width * 4 + 1) + 1 + x * 4);
+  const chunk = (type: string, data: Buffer) => {
+    const head = Buffer.alloc(4);
+    head.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(crc32(body));
+    return Buffer.concat([head, body, crc]);
+  };
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr.set([8, 6, 0, 0, 0], 8);
+  const bytes = Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+  return { bytes: new Uint8Array(bytes), ext: 'png', contentType: 'image/png' };
+}
+
+/** A package with some of its parts changed (`change`: the part's text to its new text) and parts added. */
+function repacked(pkg: Uint8Array, change: Record<string, (xml: string) => string>, add: Record<string, string | Uint8Array>): Uint8Array {
+  const entries = readZip(Buffer.from(pkg))
+    .filter((e) => !e.isDir)
+    .map((e) => {
+      const data = e.read();
+      const edit = change[e.name];
+      return { name: e.name, data: edit ? Buffer.from(edit(data.toString('utf8')), 'utf8') : data };
+    });
+  for (const [name, data] of Object.entries(add)) entries.push({ name, data: typeof data === 'string' ? Buffer.from(data, 'utf8') : Buffer.from(data) });
+  return new Uint8Array(writeZip(entries));
+}
+
+/** The content types with a picture's file extension. */
+const withPictureType = (xml: string, p: Picture) => xml.replace('<Default Extension="xml"', `<Default Extension="${p.ext}" ContentType="${p.contentType}"/><Default Extension="xml"`);
+
+/** The workbook of xlsx() with one picture beside its table, from D2, as xl/media/image1.<ext> (GitHub #13). */
+export function xlsxWithPicture(picture: Picture): Uint8Array {
+  const NS_XDR = 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing';
+  const size = 'cx="952500" cy="666750"';
+  const drawing = `${XML}<xdr:wsDr xmlns:xdr="${NS_XDR}" xmlns:a="${NS_A}" xmlns:r="${NS_R}"><xdr:oneCellAnchor><xdr:from><xdr:col>3</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext ${size}/>
+<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="Resim 1"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext ${size}/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor></xdr:wsDr>`;
+  return repacked(
+    xlsx(),
+    {
+      '[Content_Types].xml': (x) => withPictureType(x, picture).replace('</Types>', `<Override PartName="/xl/drawings/drawing1.xml" ContentType="${CT}.drawing+xml"/></Types>`),
+      'xl/worksheets/sheet1.xml': (x) => x.replace('</sheetData></worksheet>', '</sheetData><drawing r:id="rId1"/></worksheet>'),
+    },
+    {
+      'xl/worksheets/_rels/sheet1.xml.rels': rels([['rId1', 'drawing', '../drawings/drawing1.xml']]),
+      'xl/drawings/drawing1.xml': drawing,
+      'xl/drawings/_rels/drawing1.xml.rels': rels([['rId1', 'image', `../media/image1.${picture.ext}`]]),
+      [`xl/media/image1.${picture.ext}`]: picture.bytes,
+    },
+  );
+}
+
+/** The presentation of pptx() with one picture under its text, as ppt/media/image1.<ext> (GitHub #13). */
+export function pptxWithPicture(picture: Picture): Uint8Array {
+  const pic = `<p:pic><p:nvPicPr><p:cNvPr id="3" name="Resim 1"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="914400" y="2743200"/><a:ext cx="1905000" cy="1333500"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`;
+  return repacked(
+    pptx(),
+    {
+      '[Content_Types].xml': (x) => withPictureType(x, picture),
+      'ppt/slides/slide1.xml': (x) => x.replace('</p:spTree>', `${pic}</p:spTree>`),
+      'ppt/slides/_rels/slide1.xml.rels': () =>
+        rels([
+          ['rId1', 'slideLayout', '../slideLayouts/slideLayout1.xml'],
+          ['rId2', 'image', `../media/image1.${picture.ext}`],
+        ]),
+    },
+    { [`ppt/media/image1.${picture.ext}`]: picture.bytes },
+  );
 }
 
 /** The two sentences of odtWithFormula: one ends with the formula, the other has it between two words. */

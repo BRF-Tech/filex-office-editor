@@ -13,6 +13,9 @@
 //                                          a style (odtWithFormula)
 //   stops.docx                             an OFD package under a .docx name: x2t
 //                                          stops on it (ofdPackage)
+//   pictures.docx / .xlsx / .pptx          the Turkish documents with one PNG
+//                                          picture each, with an alpha channel
+//                                          (pngPicture; GitHub #13)
 //
 //   node e2e/make-docs.mjs [--ui dist/ui] [--out dist/e2e-docs]
 
@@ -49,6 +52,10 @@ export async function makeDocs({ ui = path.join(ROOT, 'dist', 'ui'), out = path.
   writeFileSync(path.join(out, 'formula.odt'), f.odtWithFormula({ styled: true }));
   writeFileSync(path.join(out, 'formula-nostyle.odt'), f.odtWithFormula({ styled: false }));
   writeFileSync(path.join(out, 'stops.docx'), f.ofdPackage());
+  const picture = f.pngPicture(40, 30, [0x1f, 0x4e, 0xd8, 0xc0]);
+  writeFileSync(path.join(out, 'pictures.docx'), f.docxWithPicture(picture.bytes, picture.ext, picture.contentType));
+  writeFileSync(path.join(out, 'pictures.xlsx'), f.xlsxWithPicture(picture));
+  writeFileSync(path.join(out, 'pictures.pptx'), f.pptxWithPicture(picture));
   return { out, TR: f.TR, fixtures: f };
 }
 

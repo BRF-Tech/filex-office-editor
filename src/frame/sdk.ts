@@ -193,3 +193,36 @@ export function findEncodings(common: unknown): unknown[][] | null {
   }
   return null;
 }
+
+/** What the lookup of AscCommon's blob register returns for a picture it holds: the picture as a data: address, with one of these headers (sdkjs libfont/engine.js ZlibImageBlobs). */
+const BLOB_PICTURE_HEADERS = ['"data:image/jpeg;base64,"', '"data:image/svg+xml;base64,"', '"data:image/png;base64,"'];
+
+/**
+ * The lookup of the editor's register of the pictures it unzipped itself
+ * (sdkjs ZlibImageBlobs, AscCommon.g_oDocumentBlobUrls): getImageBase64 by
+ * its name (9.4), or (10.0, renamed) the one-argument method of an object of
+ * AscCommon whose source writes a picture with the three headers above. The
+ * editor's drawing for a PDF (Print, Download as PDF) asks it for every
+ * picture it holds at a blob: address, and draws what it answers. Null: not
+ * there (yet).
+ */
+export function findBlobPictures(common: unknown): { owner: AnyObject; name: string } | null {
+  if (!common || typeof common !== 'object') return null;
+  const named = ownValue(common, 'g_oDocumentBlobUrls');
+  if (named && typeof named === 'object' && typeof (named as AnyObject).getImageBase64 === 'function') {
+    return { owner: named as AnyObject, name: 'getImageBase64' };
+  }
+  for (const k of Object.getOwnPropertyNames(common)) {
+    const reg = ownValue(common, k);
+    if (!reg || typeof reg !== 'object' || Array.isArray(reg)) continue;
+    for (const p of chainOf(reg)) {
+      for (const f of Object.getOwnPropertyNames(p)) {
+        const fn = ownValue(p, f);
+        if (typeof fn !== 'function' || fn.length !== 1) continue;
+        const s = sourceOf(fn);
+        if (BLOB_PICTURE_HEADERS.every((h) => s.includes(h))) return { owner: reg as AnyObject, name: f };
+      }
+    }
+  }
+  return null;
+}

@@ -111,13 +111,13 @@ Legend: **yes** - as the Document Server does it; **part** - some of it;
 | docx, docm, dotx, odt, ott, rtf, txt | yes | yes | yes | - |
 | xlsx, xlsm, xltx, ods, ots, csv | yes | yes; csv in every code page of the editor's list (A5) | yes | - |
 | pptx, pptm, potx, ppsx, odp, otp | yes | yes | yes | - |
-| PDF, PDF/A | yes (doctrenderer) | yes, from the editor's own drawing, SVG pictures too since x2t `+3` (A14) | **yes** (the layout's pdf.bin, then x2t: letter.docx pixel for pixel the DS's; sample.docx with its SVG pictures) | F3 |
+| PDF, PDF/A | yes (doctrenderer) | yes, from the editor's own drawing, SVG pictures too since x2t `+3` (A14); the document's pictures - its own and those inserted while editing - by their `media/` names since GitHub #13 (before, each was a black box: the drawing named it by the page's `blob:` address, which x2t cannot read) | **yes** (the layout's pdf.bin, then x2t: letter.docx pixel for pixel the DS's; sample.docx with its SVG pictures) | F3 |
 | html | yes (doctrenderer) | no | **yes**: the layout worker's `html` job - tr.docx the same 3,983 bytes as the DS's | **Decided:** in the worker; Download as offers it through filex once F3 runs the engine |
 | epub | yes | no | **yes**: x2t reads the layout's html where doctrenderer would write it - the DS's files, the text whole | **Decided:** in the worker |
 | md | yes (276 B for tr.docx) | no | **yes** since x2t `+3`: x2t's `html2md` on the layout's html, tr.docx the DS's 276 bytes (A14) | F3: through the layout's html, as epub |
 | fb2 | yes | no | not built into x2t here | - |
 | jpg, png (pages as images) | yes | no | **yes** (the thumbnail path, any size) | F3 |
-| Print | yes | yes (`ui:print`) | n/a | - |
+| Print | yes | yes (`ui:print`), with the document's pictures (GitHub #13, as PDF above) | n/a | - |
 
 ### Conversions on the server
 

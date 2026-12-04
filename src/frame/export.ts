@@ -22,7 +22,7 @@
 import { exportFormat, isPdf, textEncodings, textOptions, type DocumentKind, type ExportFormat, type TextOptions } from '../formats';
 import { MEDIA_NAME, type MediaFile } from '../frame-protocol';
 import { plainFont, type LoadedFonts } from './requests';
-import { findDownloadStep, findEncodings, findEndAction } from './sdk';
+import { findBlobPictures, findDownloadStep, findEncodings, findEndAction } from './sdk';
 
 type AnyWindow = Record<string, unknown>;
 
@@ -252,3 +252,32 @@ export function takeOverDownloads(win: AnyWindow, kind: DocumentKind, onExport: 
 
 /** sdkjs AscCommon.DownloadType.MailMerge: a mail merge's documents, which go to the Document Server. */
 const MAIL_MERGE = 'asc_onSaveMailMerge';
+
+/**
+ * The document's pictures in a PDF (Print, Download as PDF; GitHub #13).
+ * The editor's drawing of the pages names each picture by an address: for
+ * one it holds at a blob: address, what its blob register answers for it
+ * (sdk.ts findBlobPictures), for any other the document's own name of it
+ * (media/image1.png). This page hands the editor every picture of the
+ * document, and every one inserted since, at a blob: address under its
+ * media/ name; the register, which knows only the pictures the editor
+ * unzipped itself, answered with the address itself, and x2t, which cannot
+ * read one, drew a black box in its place. `mediaKey` answers, for the
+ * address of a picture of the document, its media/ name - the file x2t is
+ * given beside the drawing (/working/media/<name>), and what a Document
+ * Server's editor names it by. Any other address goes to the register as
+ * before. False: the register is not there yet (the caller tries again).
+ */
+export function keepPicturesLocal(win: AnyWindow, mediaKey: (url: string) => string | null): boolean {
+  const found = findBlobPictures(win.AscCommon);
+  if (!found) return false;
+  const { owner, name } = found;
+  if (owner.__fxPictures) return true;
+  const lookup = owner[name] as (this: unknown, url: unknown) => unknown;
+  owner[name] = function (this: unknown, url: unknown) {
+    const key = typeof url === 'string' && url.startsWith('blob:') ? mediaKey(url) : null;
+    return key ?? lookup.call(this, url);
+  };
+  owner.__fxPictures = true;
+  return true;
+}

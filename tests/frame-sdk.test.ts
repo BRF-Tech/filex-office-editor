@@ -5,19 +5,20 @@
 // what it does not export by a quoted name (src/frame/sdk.ts): the server
 // step of Download as found by what downloadAs does, the register of the
 // document's files and the TXT/CSV encodings by what they hold, the fonts a
-// PDF needs from the font files the editor fetched, and an inserted image
+// PDF needs from the font files the editor fetched, the blob register a
+// PDF's pictures are named through (GitHub #13), and an inserted image
 // answered at its upload request (src/frame/requests.ts, images.ts). The
 // shapes below are 10.0.0.169's, minified as it ships them (read
 // 2026-11-08); the browsers run the whole of it (e2e/run.mjs).
 import { describe, expect, it, vi } from 'vitest';
 
 import { PDF, TXT } from '../src/formats';
-import { loadedFonts, takeOverDownloads, trimDownloadFormats, type ExportJob } from '../src/frame/export';
+import { keepPicturesLocal, loadedFonts, takeOverDownloads, trimDownloadFormats, type ExportJob } from '../src/frame/export';
 import { uploadAnswer } from '../src/frame/images';
 import { LoadedFonts, plainFont, watchRequests } from '../src/frame/requests';
 import { keepLiveViewing, webAppsChoseFast } from '../src/frame/live-viewer';
 import { SaveRetry } from '../src/frame/save-retry';
-import { findDocumentUrls, findDownloadStep, findEncodings, findEndAction, keysOf } from '../src/frame/sdk';
+import { findBlobPictures, findDocumentUrls, findDownloadStep, findEncodings, findEndAction, keysOf } from '../src/frame/sdk';
 
 /** downloadAs's body, minified as each 10.0 bundle ships it (cell, slide: the method; word: inside `if(!this.dze(q,v)){...}`). */
 const DOWNLOAD_AS =
@@ -207,6 +208,67 @@ describe("the register of the document's files, renamed (10.0)", () => {
     expect(added).toEqual([{ 'media/b.png': 'blob:z' }]);
     expect(findDocumentUrls({ Z9: { a: {}, b: {} } }, known)).toBeNull();
     expect(findDocumentUrls(undefined, known)).toBeNull();
+  });
+});
+
+describe("a PDF's pictures: the editor's blob register, renamed (10.0), answers with the document's own names (GitHub #13)", () => {
+  /**
+   * sdkjs 10.0's ZlibImageBlobs (cell's bundle, minified as it ships:
+   * AscCommon.F_e, its getImageBase64 v_d): a picture it unzipped itself
+   * comes back as a data: address, any other address as it is.
+   */
+  function blobRegister() {
+    const n = function (this: Record<string, unknown>) {
+      this.bke = {};
+      this.ZFg = {};
+    } as unknown as { new (): Record<string, unknown>; prototype: Record<string, unknown> };
+    n.prototype.BFf = new Function('ea', 'ra', 'return this.ZFg[ea]=ra');
+    n.prototype.v_d = new Function(
+      'ea',
+      'if(this.bke[ea])return this.bke[ea];var ra=this.ZFg[ea];if(!ra)return ea;switch(ra.type){case 3:var Ba="data:image/jpeg;base64,";break;case 24:Ba="data:image/svg+xml;base64,";break;default:Ba="data:image/png;base64,"}this.bke[ea]=Ba+btoa(ra.data);return this.bke[ea]',
+    );
+    return new n();
+  }
+  /** What the editor's drawing does with a picture at a blob: address (sdkjs Metafile.js drawImage, put_brushTexture). */
+  const drawn = (common: Record<string, unknown>, url: string) => ((common.F_e as Record<string, unknown>).v_d as (u: string) => string)(url);
+
+  it('is the one-argument method of an object of AscCommon that writes the three picture headers', () => {
+    const reg = blobRegister();
+    // A method with one header only, and a function of AscCommon, are not it.
+    const common = { Kx: { Q: new Function('a', 'return "data:image/png;base64,"+a') }, Y1: function () {}, F_e: reg, n: 3 };
+    expect(findBlobPictures(common)).toEqual({ owner: reg, name: 'v_d' });
+    expect(findBlobPictures({ Kx: common.Kx })).toBeNull();
+    expect(findBlobPictures(undefined)).toBeNull();
+    const named = { getImageBase64: (u: string) => u };
+    expect(findBlobPictures({ g_oDocumentBlobUrls: named, F_e: reg })).toEqual({ owner: named, name: 'getImageBase64' });
+  });
+
+  it("names a picture of the document by its media/ name; any other address is the register's as before", () => {
+    const reg = blobRegister();
+    (reg.ZFg as Record<string, unknown>)['blob:x/own'] = { type: 4, data: 'png' };
+    const common: Record<string, unknown> = { F_e: reg };
+    const keys: Record<string, string> = { 'blob:x/2': 'media/image1.png', 'blob:x/3': 'media/image_fx0011223344556677.jpg' };
+    const asked: string[] = [];
+    const mediaKey = (url: string) => {
+      asked.push(url);
+      return keys[url] ?? null;
+    };
+    // Before: the address itself goes into the drawing, which x2t cannot read.
+    expect(drawn(common, 'blob:x/2')).toBe('blob:x/2');
+    expect(keepPicturesLocal({ AscCommon: common }, mediaKey)).toBe(true);
+    expect(drawn(common, 'blob:x/2')).toBe('media/image1.png');
+    expect(drawn(common, 'blob:x/3')).toBe('media/image_fx0011223344556677.jpg');
+    // A picture the editor unzipped itself, and an address of nothing.
+    expect(drawn(common, 'blob:x/own')).toBe('data:image/png;base64,cG5n');
+    expect(drawn(common, 'blob:x/9')).toBe('blob:x/9');
+    // Only blob: addresses are looked up.
+    expect(drawn(common, 'media/image1.png')).toBe('media/image1.png');
+    expect(asked).toEqual(['blob:x/2', 'blob:x/3', 'blob:x/own', 'blob:x/9']);
+    // Once: a second try leaves the first in place.
+    const wrapped = reg.v_d;
+    expect(keepPicturesLocal({ AscCommon: common }, () => 'media/other.png')).toBe(true);
+    expect(reg.v_d).toBe(wrapped);
+    expect(keepPicturesLocal({}, mediaKey)).toBe(false);
   });
 });
 
