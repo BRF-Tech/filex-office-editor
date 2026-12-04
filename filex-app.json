@@ -283,8 +283,8 @@
   ],
   "ui": {
     "bundle": {
-      "url": "https://github.com/BRF-Tech/filex-office-editor/releases/download/v0.5.3/ui.zip",
-      "sha256": "3c779d85e90846fd1e3e98983bddbe0f75aa189bab7b13cb3a703365214b317f"
+      "url": "https://github.com/BRF-Tech/filex-office-editor/releases/download/v0.5.4/ui.zip",
+      "sha256": "261d403c25081819fc29388528977b5d045a7e4d452fa7bcdb8114dd375d79a6"
     },
     "csp": [
       "unsafe-eval",
