@@ -140,8 +140,8 @@ export function x2tParams(from: string, to: string, noBase64: boolean, o: Conver
  * What a conversion may say beyond its two files, by the names a Document
  * Server gives them: the target's type (x2t's m_nFormatTo - the editor's
  * format by its editor, ../kinds.ts CANVAS, or a template or macro-enabled
- * type), a csv's or txt's encoding and delimiter, the password a protected
- * document opens with, and the one its save is protected with.
+ * type), a csv's or txt's encoding, delimiter and locale, the password a
+ * protected document opens with, and the one its save is protected with.
  */
 export interface ConvertOptions {
   formatTo?: number;
@@ -157,6 +157,7 @@ function convertExtra(o: ConvertOptions): string {
     (t ? `<m_nCsvTxtEncoding>${Math.trunc(t.codepage)}</m_nCsvTxtEncoding>` : '') +
     (t?.delimiter !== undefined ? `<m_nCsvDelimiter>${Math.trunc(t.delimiter)}</m_nCsvDelimiter>` : '') +
     (t?.delimiterChar !== undefined ? `<m_nCsvDelimiterChar>${xmlText(t.delimiterChar)}</m_nCsvDelimiterChar>` : '') +
+    (t?.lcid !== undefined && Number.isInteger(t.lcid) && t.lcid > 0 ? `<m_nLcid>${t.lcid}</m_nLcid>` : '') +
     (o.password ? `<m_sPassword>${xmlText(o.password)}</m_sPassword>` : '') +
     (o.savePassword ? `<m_sSavePassword>${xmlText(o.savePassword)}</m_sSavePassword>` : '')
   );

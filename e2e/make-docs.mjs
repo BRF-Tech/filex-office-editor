@@ -16,6 +16,8 @@
 //   pictures.docx / .xlsx / .pptx          the Turkish documents with one PNG
 //                                          picture each, with an alpha channel
 //                                          (pngPicture; GitHub #13)
+//   dates.csv                              two dates written day first, ';'
+//                                          between the cells (GitHub #14)
 //
 //   node e2e/make-docs.mjs [--ui dist/ui] [--out dist/e2e-docs]
 
@@ -27,6 +29,9 @@ import { build } from 'esbuild';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(here, '..');
+
+/** dates.csv: 01/11/2026 is a date in every region, 13/02/2026 only where the day comes first. */
+export const DATES_CSV = 'Data;Valor\r\n01/11/2026;1000,50\r\n13/02/2026;2\r\n';
 
 export async function makeDocs({ ui = path.join(ROOT, 'dist', 'ui'), out = path.join(ROOT, 'dist', 'e2e-docs') } = {}) {
   mkdirSync(out, { recursive: true });
@@ -56,6 +61,7 @@ export async function makeDocs({ ui = path.join(ROOT, 'dist', 'ui'), out = path.
   writeFileSync(path.join(out, 'pictures.docx'), f.docxWithPicture(picture.bytes, picture.ext, picture.contentType));
   writeFileSync(path.join(out, 'pictures.xlsx'), f.xlsxWithPicture(picture));
   writeFileSync(path.join(out, 'pictures.pptx'), f.pptxWithPicture(picture));
+  writeFileSync(path.join(out, 'dates.csv'), DATES_CSV);
   return { out, TR: f.TR, fixtures: f };
 }
 

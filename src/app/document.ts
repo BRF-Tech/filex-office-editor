@@ -7,20 +7,34 @@
 // page and the tests read it as it is (docs/PARITY.md rows A3, A4, A5, A10).
 
 import { csvText, writtenDialect, type CsvDialect } from '../csv';
+import type { TextOptions } from '../formats';
 import { CANVAS, besideKind, type Kind } from '../kinds';
 import type { ConvertOptions } from '../x2t';
 
-/** The opened document: its kind, a csv's dialect, the password it opened with. */
+/** The opened document: its kind, a csv's dialect, the password it opened with, the editor's locale. */
 export interface OpenedDocument {
   kind: Kind;
   csv: CsvDialect | null;
   password?: string;
+  /**
+   * The editor's locale as x2t takes it (lcid.ts lcidOf), as a Document
+   * Server sends it: a csv's dates are read in the region's order, on the
+   * way in and in Download as, and the document is written back in the
+   * language's form (GitHub #14). Undefined: x2t's own (day first in,
+   * mm-dd-yy out).
+   */
+  lcid?: { region?: number; language?: number };
 }
 
-/** x2t's options for the way in: the editor's type (by the extension alone x2t refuses doc, xls, ppt and csv), a csv's delimiter, the password. */
+/** A csv's or txt's options for x2t with a locale (OpenedDocument.lcid) added. */
+export function withLcid(t: TextOptions, lcid: number | undefined): TextOptions {
+  return lcid === undefined ? t : { ...t, lcid };
+}
+
+/** x2t's options for the way in: the editor's type (by the extension alone x2t refuses doc, xls, ppt and csv), a csv's delimiter and the region, the password. */
 export function openOptions(d: OpenedDocument): ConvertOptions {
   const o: ConvertOptions = { formatTo: CANVAS[d.kind.documentType] };
-  if (d.csv) o.text = csvText(d.csv);
+  if (d.csv) o.text = withLcid(csvText(d.csv), d.lcid?.region);
   if (d.password) o.password = d.password;
   return o;
 }
@@ -40,10 +54,10 @@ export function saveTarget(k: Kind): SaveTarget {
   return { ext: k.ext, mime: k.mime, formatTo: k.writes ?? 0, beside: false };
 }
 
-/** x2t's options for the way out: the target's type, a csv's delimiter, the password the file stays protected with. */
+/** x2t's options for the way out: the target's type, a csv's delimiter and the editor's language, the password the file stays protected with. */
 export function saveOptions(d: OpenedDocument): ConvertOptions {
   const o: ConvertOptions = { formatTo: saveTarget(d.kind).formatTo };
-  if (d.csv) o.text = csvText(d.csv);
+  if (d.csv) o.text = withLcid(csvText(d.csv), d.lcid?.language);
   if (d.password) o.savePassword = d.password;
   return o;
 }

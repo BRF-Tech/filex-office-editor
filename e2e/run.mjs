@@ -42,6 +42,10 @@
 //   - a picture, once per engine for each kind (pictures.docx, .xlsx, .pptx,
 //     a PNG each): Print hands filex a PDF with the picture in it as an
 //     image, not a black box (picturesRun, GitHub #13);
+//   - a csv's dates, once per engine in pt-BR, en-US, Turkish and German
+//     (dates.csv): read in the region's order, the editor's save writes them
+//     in the language's form, as a Document Server has x2t do - not
+//     mm-dd-yy whatever the language (csvDatesRun, GitHub #14);
 //   - x2t stopping, once per engine: a document x2t stops on (stops.docx, an
 //     OFD package under a .docx name) ends the opening with the app's own
 //     error, in the person's language and with why, and the page stays
@@ -78,7 +82,7 @@
 // chromium firefox webkit), node scripts/build-app.mjs and
 // node e2e/make-docs.mjs. Writes dist/e2e-report.json; exit 1 on a failure.
 //
-//   node e2e/run.mjs [--engines chromium,firefox,webkit] [--docs blank.docx,...] [--shots] [--keep] [--no-settings] [--no-phone] [--no-formula] [--no-pictures] [--no-stop] [--no-encrypted] [--no-together] [--no-about]
+//   node e2e/run.mjs [--engines chromium,firefox,webkit] [--docs blank.docx,...] [--shots] [--keep] [--no-settings] [--no-phone] [--no-formula] [--no-pictures] [--no-csv-dates] [--no-stop] [--no-encrypted] [--no-together] [--no-about]
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -133,6 +137,7 @@ function args(argv) {
     phone: true,
     formula: true,
     pictures: true,
+    csvDates: true,
     stop: true,
     encrypted: true,
     together: true,
@@ -149,6 +154,7 @@ function args(argv) {
     else if (a === '--no-phone') o.phone = false;
     else if (a === '--no-formula') o.formula = false;
     else if (a === '--no-pictures') o.pictures = false;
+    else if (a === '--no-csv-dates') o.csvDates = false;
     else if (a === '--no-stop') o.stop = false;
     else if (a === '--no-encrypted') o.encrypted = false;
     else if (a === '--no-together') o.together = false;
@@ -1422,6 +1428,53 @@ async function picturesRun(browser, server, engine, doc) {
 }
 
 /**
+ * dates.csv's two rows as the editor in each locale saves them (GitHub
+ * #14): read in the region's order, written in the language's short date -
+ * pt dd/MM/yyyy, en M/d/yyyy (en-US reads the month first: 13/02/2026 is no
+ * date and stays as it was), tr d.MM.yyyy, de dd.MM.yyyy (de-DE, the
+ * region, would write dd-MM-yyyy: German is where the two differ). Measured
+ * on x2t v10.0.0.169+1 with the LCIDs a Document Server sends (src/lcid.ts);
+ * without them every locale wrote 11-01-26.
+ */
+const CSV_DATES = {
+  'pt-BR': ['01/11/2026;1000,50', '13/02/2026;2'],
+  'en-US': ['1/11/2026;1000,50', '13/02/2026;2'],
+  tr: ['1.11.2026;1000,50', '13.02.2026;2'],
+  de: ['01.11.2026;1000,50', '13.02.2026;2'],
+};
+
+/** Once per engine and locale (GitHub #14): dates.csv opened, a cell typed, the editor's Save; its dates as the locale writes them. */
+async function csvDatesRun(browser, server, engine, locale) {
+  const tag = `${engine}-dates-${locale}`;
+  const r = { engine, doc: `dates.csv in ${locale} (its dates as the locale writes them)`, ok: false, steps: [], problems: [], notes: [] };
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light' });
+  const page = await ctx.newPage();
+  const t0 = Date.now();
+  const step = (name, extra) => r.steps.push({ name, ms: Date.now() - t0, ...(extra ?? {}) });
+  try {
+    await page.goto(`${server.origin}/?doc=dates.csv&locale=${encodeURIComponent(locale)}&tag=${tag}`);
+    await viewReady(page, 'editor');
+    step('opened');
+    await sleep(800);
+    await typeInto(page, 'xlsx');
+    await until('filex to be told there are unsaved changes', () => page.evaluate(() => window.__fx.dirty === true), 20_000);
+    await page.keyboard.press('Control+S');
+    const saved = await until('the editor Save to write the file', () => server.saves.filter((s) => s.tag === tag)[0], 60_000);
+    const text = readFileSync(saved.file).toString('utf8').replace(/^﻿/, '');
+    const rows = text.split(/\r?\n/).slice(1, 3);
+    step('saved', { bytes: saved.size, rows });
+    r.rows = rows;
+    if (JSON.stringify(rows) !== JSON.stringify(CSV_DATES[locale])) r.problems.push(`the dates were saved as ${JSON.stringify(rows)}, not ${JSON.stringify(CSV_DATES[locale])}`);
+    if (!text.includes(TYPED)) r.problems.push('the saved csv does not hold the typed text');
+  } catch (e) {
+    r.problems.push(String(e?.message ?? e).slice(0, 400));
+  }
+  r.ok = r.problems.length === 0;
+  await ctx.close();
+  return r;
+}
+
+/**
  * Once per engine: a document of an encrypted folder. filex 0.56
  * (`enc=folder`): the harness holds the document as filex's explorer
  * encrypts it, hands the app the plaintext, and encrypts what the app saves
@@ -1780,6 +1833,11 @@ async function main() {
       }
       for (const doc of o.pictures ? PICTURE_DOCS : []) {
         const r = await picturesRun(browser, server, engine, doc);
+        report.results.push(r);
+        console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${r.doc}${r.ok ? '' : `: ${r.problems.join('; ')}`}`);
+      }
+      for (const locale of o.csvDates ? Object.keys(CSV_DATES) : []) {
+        const r = await csvDatesRun(browser, server, engine, locale);
         report.results.push(r);
         console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${r.doc}${r.ok ? '' : `: ${r.problems.join('; ')}`}`);
       }

@@ -372,6 +372,31 @@ describe.skipIf(!present)('x2t (WebAssembly) round trips with src/x2t.ts', () =>
     measured.push(`csv in ${done.join(', ')}: the cells whole; written as windows-1254 ${out.length} B`);
   });
 
+  // GitHub #14: a csv's dates read in the editor's region and written back
+  // in its language's form (src/lcid.ts), as a Document Server has x2t do.
+  // Without either x2t read a date day first and wrote it mm-dd-yy,
+  // whatever the language: 01/11/2026 saved in Brazil came back 11-01-26.
+  it("csv dates: read in the editor's region's order and written in its language's form", () => {
+    const bytes = new TextEncoder().encode('Data;Valor\r\n01/11/2026;1000,50\r\n13/02/2026;2\r\n');
+    const rows = (region?: number, language?: number) => {
+      const bin = x2tConvert(m, { bytes, format: 'csv' }, 'bin', { formatTo: CANVAS.cell, text: { codepage: 46, delimiter: 2, lcid: region } });
+      const out = x2tExport(m, { bin: bin.bytes, media: bin.media, formatTo: CSV, ext: 'csv', text: { codepage: 46, delimiter: 2, lcid: language } });
+      return decodeAs(out, 46).text.split(/\r?\n/).slice(1, 3);
+    };
+    const got = { none: rows(), ptBR: rows(1046, 0x16), enUS: rows(1033, 0x09), trTR: rows(1055, 0x1f), deDE: rows(1031, 0x07), deDEregion: rows(1031, 1031) };
+    expect(got.none, 'without a locale').toEqual(['11-01-26;1000,50', '02-13-26;2']);
+    expect(got.ptBR, 'pt-BR, pt').toEqual(['01/11/2026;1000,50', '13/02/2026;2']);
+    // en-US reads the month first: 13/02/2026 is no date there and stays as it was.
+    expect(got.enUS, 'en-US, en').toEqual(['1/11/2026;1000,50', '13/02/2026;2']);
+    expect(got.trTR, 'tr-TR, tr').toEqual(['1.11.2026;1000,50', '13.02.2026;2']);
+    // German is where the two differ: core's LocalInfo writes de (7)
+    // dd.MM.yyyy, as a Document Server 9.4's save in German did, and de-DE
+    // (1031) dd-MM-yyyy, which is what its Download as writes.
+    expect(got.deDE, 'de-DE, de').toEqual(['01.11.2026;1000,50', '13.02.2026;2']);
+    expect(got.deDEregion, 'de-DE, de-DE').toEqual(['01-11-2026;1000,50', '13-02-2026;2']);
+    measured.push(`csv dates by region and language: ${JSON.stringify(got)}`);
+  });
+
   // ⚠ CryptPad's 9.3.2+3 does not link ONLYOFFICE's StarMath converter, and
   // the ODF reader converts every LibreOffice formula with it: such an odt
   // stopped the module ("Aborted(missing function:

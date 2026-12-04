@@ -80,6 +80,18 @@ describe('x2tParams', () => {
     expect(tag(xml, 'm_sSavePassword')).toBe('&quot;q&quot;');
     expect(tag(x2tParams('a', 'b', false, { text: { codepage: 46, delimiter: 2 } }), 'm_nCsvDelimiter')).toBe('2');
   });
+
+  // GitHub #14: the editor's region or language, as a Document Server
+  // sends them (src/lcid.ts): x2t reads a csv's dates in the one's order and
+  // writes them in the other's form. Without it x2t wrote every date
+  // mm-dd-yy.
+  it("names the locale of a csv or txt (m_nLcid), and nothing that is not one", () => {
+    expect(tag(x2tParams('a', 'b', false, { text: { codepage: 46, delimiter: 2, lcid: 1046 } }), 'm_nLcid')).toBe('1046');
+    for (const lcid of [undefined, 0, -1, 1.5, Number.NaN]) {
+      expect(x2tParams('a', 'b', false, { text: { codepage: 46, lcid } }), String(lcid)).not.toContain('m_nLcid');
+    }
+    expect(x2tParams('a', 'b', false, { formatTo: 0x0041 })).not.toContain('m_nLcid');
+  });
 });
 
 describe('x2tConvert', () => {

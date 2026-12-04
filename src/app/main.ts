@@ -64,15 +64,16 @@ import {
 } from '../frame-protocol';
 import { adaptOpaqueOrigin } from '../origin';
 import { SETTINGS_KEY, readSettings, sameSettings, type Settings } from '../settings';
-import { NARROW_PX, editorConfig, encryptedNotHanded, isPhone, kindOf, saveRefusal, uiLang, type EncryptionInfo, type Kind, type View } from './config';
+import { NARROW_PX, editorConfig, editorLocale, encryptedNotHanded, isPhone, kindOf, saveRefusal, uiLang, type EncryptionInfo, type Kind, type View } from './config';
 import { legalParts } from './about';
 import { coeditApi } from './coedit-client';
-import { openOptions, saveExtra, saveOptions, saveTarget, wantsPassword, type OpenedDocument } from './document';
+import { openOptions, saveExtra, saveOptions, saveTarget, wantsPassword, withLcid, type OpenedDocument } from './document';
 import { STRINGS, type LegalFacts, type Strings } from './strings';
 import { Together, joinSession } from './together';
 import { X2tClient, X2tFailure, X2tRefusal, type Converted } from './x2t-client';
 import { CANVAS } from '../kinds';
 import { csvToUtf8, dialectOf, sniffCsv } from '../csv';
+import { lcidOf } from '../lcid';
 
 declare const __OO_BUILD__: { version: string; number: number };
 declare const __OO_SOURCE_TAG__: string;
@@ -612,7 +613,9 @@ class OfficeApp {
     try {
       const f = exportFormat(m.format, this.kind.documentType);
       if (!f) throw new Error(`format ${m.format} is not written here`);
-      const out = await this.x2t.export({ bin: m.bin, media: m.media ?? [], formatTo: f.id, ext: f.ext, pdf: m.pdf, fonts: m.fonts, json: m.json, text: m.text });
+      // A txt or csv in the editor's region, as a Document Server's Download as (lcid.ts).
+      const text = m.text ? withLcid(m.text, this.doc.lcid?.region) : undefined;
+      const out = await this.x2t.export({ bin: m.bin, media: m.media ?? [], formatTo: f.id, ext: f.ext, pdf: m.pdf, fonts: m.fonts, json: m.json, text });
       const name = exportName(m.title || this.title, f);
       if (m.purpose === 'print') await this.print(name, out.bytes);
       else await this.fx.download(name, out.bytes, f.mime);
@@ -745,6 +748,9 @@ async function main(): Promise<void> {
   // The language the administrator fixed for document editors (filex 0.57); absent while each person's decides.
   const fixed = (s as unknown as { editor_lang?: unknown }).editor_lang;
   const fixedEditorLang = typeof fixed === 'string' ? fixed : null;
+  // x2t reads a csv's dates in the editor's region and writes them back in its language's form (lcid.ts).
+  const locale = editorLocale(fixedEditorLang, s.locale);
+  app.doc = { ...app.doc, lcid: { region: lcidOf(locale.region), language: lcidOf(locale.lang) } };
   let dark = s.theme?.mode === 'dark';
   // A phone opens ONLYOFFICE's phone app, to read (config.ts phoneLayout);
   // "Edit" switches to the editor, folded. Decided once, at the opening.

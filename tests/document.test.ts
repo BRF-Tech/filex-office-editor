@@ -6,7 +6,7 @@
 // is saved beside), A5 (csv), A10 (a protected document). New in 0.4.0.
 import { describe, expect, it } from 'vitest';
 
-import { NEEDS_PASSWORD, WRONG_PASSWORD, openOptions, saveExtra, saveOptions, saveTarget, wantsPassword } from '../src/app/document';
+import { NEEDS_PASSWORD, WRONG_PASSWORD, openOptions, saveExtra, saveOptions, saveTarget, wantsPassword, withLcid } from '../src/app/document';
 import { CANVAS, OPENS, kindOf } from '../src/kinds';
 
 const k = (ext: string) => kindOf(ext)!;
@@ -21,6 +21,15 @@ describe('the way in', () => {
 
   it("gives a csv's delimiter and a password", () => {
     expect(openOptions({ kind: k('csv'), csv: CSV, password: 'p' })).toEqual({ formatTo: 0x2002, text: { codepage: 46, delimiter: 2 }, password: 'p' });
+  });
+
+  // GitHub #14: a csv's dates are read in the editor's region's order, as
+  // a Document Server's open command asks.
+  it("gives a csv the editor's region, and nothing else", () => {
+    const lcid = { region: 1031, language: 7 };
+    expect(openOptions({ kind: k('csv'), csv: CSV, lcid }).text).toEqual({ codepage: 46, delimiter: 2, lcid: 1031 });
+    expect(openOptions({ kind: k('xlsx'), csv: null, lcid })).toEqual({ formatTo: 0x2002 });
+    expect(openOptions({ kind: k('csv'), csv: CSV }).text).toEqual({ codepage: 46, delimiter: 2 });
   });
 });
 
@@ -44,6 +53,19 @@ describe('the way out', () => {
     expect(saveOptions({ kind: k('csv'), csv: CSV })).toEqual({ formatTo: 0x0104, text: { codepage: 46, delimiter: 2 } });
     const out = new TextEncoder().encode('\ufeffa;b\nc;d\n');
     expect(saveExtra({ kind: k('csv'), csv: CSV }, out)).toEqual({ csv: { delimiter: ';', encoding: 'utf-8', bom: true, eol: 'lf' }, conflict: 'copy' });
+  });
+
+  // GitHub #14: a csv is written back in the editor's language's form, as
+  // a Document Server's save is (DocsCoServer localeToLCID(conn.lang));
+  // Download as's txt and csv in the region's, as its editor asks
+  // (withLcid, src/app/main.ts exportFor).
+  it("a csv is written in the editor's language, Download as's txt and csv in its region", () => {
+    const lcid = { region: 1031, language: 7 };
+    expect(saveOptions({ kind: k('csv'), csv: CSV, lcid })).toEqual({ formatTo: 0x0104, text: { codepage: 46, delimiter: 2, lcid: 7 } });
+    expect(saveOptions({ kind: k('xlsx'), csv: null, lcid })).toEqual({ formatTo: 0x0101 });
+    expect(saveOptions({ kind: k('csv'), csv: CSV, lcid: { region: 1031 } }).text).toEqual({ codepage: 46, delimiter: 2 });
+    expect(withLcid({ codepage: 46, delimiter: 4 }, 1033)).toEqual({ codepage: 46, delimiter: 4, lcid: 1033 });
+    expect(withLcid({ codepage: 46 }, undefined)).toEqual({ codepage: 46 });
   });
 
   it('a protected document stays protected', () => {

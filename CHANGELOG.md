@@ -32,6 +32,20 @@ update.
   picture in each browser and checks the PDF holds it as an image
   (`picturesRun`). Reported, with files that show it, by @martin-mirantes
   ([#13](https://github.com/BRF-Tech/filex-office-editor/issues/13)).
+- **A csv's dates as the editor's language writes them.** Saving a csv
+  wrote every date `mm-dd-yy`, whatever the language: `01/11/2026` opened
+  and saved in Brazil came back `11-01-26`, and the same in English and
+  Turkish. A Document Server tells x2t the editor's region when the editor
+  opens a csv and in Download as, and the editor's language when it writes
+  the document back; this app now does the same, from sdkjs's own table
+  (`src/lcid.ts`). x2t reads a csv's dates in the region's order and
+  writes them in the language's short form: `01/11/2026` in Brazilian
+  Portuguese, `1/11/2026` in English (en-US reads the month first, as a
+  Document Server's editor does), `1.11.2026` in Turkish, `01.11.2026` in
+  German. The browser run saves a csv of dates in Brazilian Portuguese,
+  English, Turkish and German in each browser (`csvDatesRun`). Reported by
+  @martin-mirantes
+  ([#14](https://github.com/BRF-Tech/filex-office-editor/issues/14)).
 
 ## [0.5.3] - 2026-11-11
 

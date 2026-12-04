@@ -148,6 +148,11 @@ export interface TextOptions {
   delimiter?: number;
   /** A delimiter of the person's own, one character. */
   delimiterChar?: string;
+  /**
+   * A locale (lcid.ts lcidOf), x2t's m_nLcid: the order a csv's dates are
+   * read in and the form they are written in.
+   */
+  lcid?: number;
 }
 
 /**
