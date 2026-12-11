@@ -9,6 +9,10 @@ update.
 
 ## [Unreleased]
 
+### Changed
+
+- playwright-core 1.66.0 (was 1.65.2).
+
 ## [0.5.4] - 2026-12-04
 
 For filex 0.57.0 or later, as 0.5.3, asking for the same permissions:
