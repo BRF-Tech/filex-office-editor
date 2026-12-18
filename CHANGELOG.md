@@ -12,6 +12,7 @@ update.
 ### Changed
 
 - playwright-core 1.66.0 (was 1.65.2).
+- playwright-core 1.66.1 (was 1.66.0).
 
 ## [0.5.4] - 2026-12-04
 
