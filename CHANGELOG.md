@@ -15,10 +15,11 @@ update.
   opened blank in the editor, and their PDFs, prints and thumbnails were
   blank too: the app had no font with the Korean syllables. It now carries
   NanumGothic (regular and bold) and NanumMyeongjo (SIL Open Font License),
-  and uses them where a document asks for Malgun Gothic, Gulim, Dotum,
-  Batang, Gungsuh and other common Korean fonts, by their English or Korean
-  names. Text in other languages keeps the fonts it had, Chinese and
-  Japanese included.
+  and draws Korean with them wherever a document's own font cannot. Documents
+  that ask for Malgun Gothic, Gulim, Dotum, Batang, Gungsuh and other common
+  Korean fonts, by their English or Korean names, get the nearest the app
+  has. Text that names no Korean font, in any other language, keeps the font
+  it had, Chinese and Japanese included.
 
 ### Changed
 

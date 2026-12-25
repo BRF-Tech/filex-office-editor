@@ -488,26 +488,37 @@ the bundle carries NanumGothic (regular and bold) and NanumMyeongjo, from
 core-fonts, under the SIL Open Font License 1.1, each pinned by its SHA-256
 (`KOREAN_FILES`, `scripts/editor/rules.mjs`):
 
-- They stand in for the Korean fonts a document names, by the English or the
-  Korean name (`KOREAN_FONTS`): NanumGothic for Malgun Gothic, Gulim, Dotum
-  and other sans-serif ones, NanumMyeongjo for Batang, Gungsuh and other
-  serif ones. Widths are close to theirs, not the same, so a line may break
-  elsewhere than in Word.
 - NanumGothic draws the Hangul of any text whose own font has none.
-- Nothing else changes: `scripts/editor/fontlist.mjs` takes the font of
-  every other character from a list generated without them, so Chinese and
-  Japanese text keeps its shapes. Hanja in Batang come from Droid Sans
-  Fallback, as NanumMyeongjo has none; old Hangul (Jamo outside today's
-  syllables) is not covered in full.
+- The Korean fonts a document names, by the English or the Korean name, have
+  a bundled one in their place (`KOREAN_FONTS`). Batang, Gungsuh and other
+  serif ones: NanumMyeongjo. Malgun Gothic, Gulim, Dotum and other
+  sans-serif ones: Open Sans, with NanumGothic for the Hangul - NanumGothic
+  has no ğ, ş or İ, and would leave a Turkish word in two fonts. Widths are
+  close to the real fonts', not the same, so a line may break elsewhere than
+  in Word.
+- Text that names no Korean font changes in nothing but its Hangul:
+  `scripts/editor/fontlist.mjs` takes the font of every other character from
+  a list generated without the Korean ones, so Chinese and Japanese text
+  keeps its shapes. sdkjs also finds a font by a name that contains the one
+  asked for, so no name in the list may contain another font's ("Noto Sans
+  KR" would catch "Noto Sans"), nor begin it ("Ami R", "Amiri").
+- Not covered in full: Hanja in the serif fonts come from Droid Sans
+  Fallback, accented Latin letters in them from Open Sans, and old Hangul
+  (Jamo outside today's syllables) has few glyphs.
 
 Measured 2026-12-25 on a GitHub-hosted runner against 0.5.4, in Chromium
 and on the server's engine: documents, workbooks and presentations naming
 eight Korean fonts (or none), with syllables, both kinds of Jamo and Hanja,
 are drawn and their PDFs hold the text (ko.docx: 6 syllables before, 1,464
-after). The PDFs of the Turkish, Arabic, Hebrew, Chinese and Japanese
-documents are the same size, text and pixels, their thumbnails (and the
-browser's screenshots, taken of all but the Hebrew ones) the same bytes, and 502 other font names (sdkjs's dictionary
-and common Chinese and Japanese ones) find the font they found.
+after). Turkish and German in Malgun Gothic and Gulim is drawn whole, each
+word in Open Sans alone, as before; in Batang the letters NanumMyeongjo
+lacks (ğ, ş, İ, ö, ü, ...) stand out from the rest of their word and its ı
+and ß are set wide, where 0.5.4 drew the word in one sans-serif font. The PDFs of the Turkish, Arabic,
+Hebrew, Chinese and Japanese documents that name no Korean font are the same
+size, text and pixels, their thumbnails (and the browser's screenshots,
+taken of all but the Hebrew ones) the same bytes, and 520 other font names
+(sdkjs's dictionary and common ones, plain "Noto Sans" and "Noto Serif"
+among them) find the font they found.
 
 Two corrections came from the browser measurement (2026-10-08):
 

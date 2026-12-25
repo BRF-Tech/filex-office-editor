@@ -99,9 +99,9 @@ sponsored by Ascensio System SIA.
        their content is unchanged;
      - sdkjs/common/AllFonts.js, the font list the image generates: the two
        Korean fonts draw Hangul alone, every other character keeps the font
-       it has in a list generated without them, and they stand in for the
-       Korean fonts a document names (scripts/editor/fontlist.mjs,
-       2026-12-25);
+       it has in a list generated without them, and the Korean fonts a
+       document names are found under the bundled font that takes their
+       place (scripts/editor/fontlist.mjs, 2026-12-25);
      - parts the app does not use are left out (help pages, the PDF and
        Visio editors, the embedded and forms apps, the macro editor's
        Internet Explorer build, example page and TypeScript declarations
