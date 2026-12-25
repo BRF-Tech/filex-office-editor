@@ -21,7 +21,8 @@ ONLYOFFICE Docs 10.0.0 and x2t `v10.0.0.169+1` as in 0.5.4.
   measured, in 0.5.4 too - and closing it and trying again was the only way.
   A part of ONLYOFFICE's editor used another without saying that it needs
   it, so the editor stopped whenever the other arrived later. All 566
-  modules of the three editors were read for the same mistake: 22 had it,
+  modules of the three editors, for documents and workbooks too, were read
+  for the same mistake: 22 had it,
   and each now gets what it needs first, whatever the order.
 - **Korean text is drawn.** Korean documents, workbooks and presentations
   opened blank in the editor, and their PDFs, prints and thumbnails were
