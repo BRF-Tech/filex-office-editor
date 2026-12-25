@@ -65,8 +65,9 @@ export const KOREAN_FILES = {
  *     Latin is ASCII: accented letters come from Open Sans.
  * sdkjs also takes a name that CONTAINS the one asked for (map.js
  * GetFaceNamePenalty_private): "Noto Sans KR" here would catch every "Noto
- * Sans". No name may contain, or be contained in, a font that is not Korean
- * (tests/fontlist.test.ts).
+ * Sans". And it takes a name the one asked for begins with, spaces and case
+ * aside: "Ami R" (Human Ami's English name) would catch "Amiri". No name may
+ * do either to a font that is not Korean (tests/fontlist.test.ts).
  */
 export const KOREAN_FONTS = {
   hangul: 'NanumGothic',
@@ -79,8 +80,7 @@ export const KOREAN_FONTS = {
       'HYGraphic-Medium', 'HY그래픽M', 'HYHeadLine-Medium', 'HY헤드라인M',
       'HYPMokGak-Bold', 'HY목각파임B', 'HYPost-Light', 'HY엽서L', 'HYPost-Medium', 'HY엽서M',
       'HYShortSamul-Medium', 'HY얕은샘물M',
-      'MoeumT R', '휴먼모음T', 'Headline R', '휴먼둥근헤드라인', 'Magic R', '휴먼매직체',
-      'Expo M', '휴먼엑스포', 'Ami R', '휴먼아미체', 'Pyunji R', '휴먼편지체', 'Yet R', '휴먼옛체',
+      '휴먼모음T', '휴먼둥근헤드라인', '휴먼매직체', '휴먼엑스포', '휴먼아미체', '휴먼편지체', '휴먼옛체',
       'HCR Dotum', '함초롬돋움', 'NanumBarunGothic', '나눔바른고딕', 'Apple SD Gothic Neo',
     ],
     NanumMyeongjo: [

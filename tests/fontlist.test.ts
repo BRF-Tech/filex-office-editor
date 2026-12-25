@@ -75,17 +75,19 @@ describe('the Korean fonts in the font list', () => {
   });
 
   // sdkjs map.js GetFaceNamePenalty_private: a font is also found by a name
-  // that contains the one asked for, or is contained in it.
+  // that contains the one asked for, is contained in it, or begins it but for
+  // spaces, commas, dashes and case.
   it('share no name with a font that is not Korean, whole or in part', () => {
+    const plain = (s: string) => s.replace(/[\s,-]/g, '').toLowerCase();
     const others = [
       'Noto Sans', 'Noto Serif', 'Noto Sans CJK', 'Noto Serif CJK', 'Noto Sans CJK JP', 'Noto Sans CJK SC', 'Noto Sans JP', 'Noto Sans SC', 'Noto Sans Mono',
       'Arial', 'Arial Unicode MS', 'Helvetica', 'Helvetica Neue', 'Times', 'Times New Roman', 'Courier New', 'Calibri', 'Cambria', 'Candara', 'Consolas', 'Constantia', 'Corbel',
-      'Aptos', 'Segoe UI', 'Tahoma', 'Verdana', 'Georgia', 'Garamond', 'Century Gothic', 'Franklin Gothic', 'Gill Sans', 'Trebuchet MS', 'Open Sans', 'Roboto', 'Lato', 'Apple Chancery',
+      'Aptos', 'Segoe UI', 'Tahoma', 'Verdana', 'Georgia', 'Garamond', 'Century Gothic', 'Franklin Gothic', 'Gill Sans', 'Trebuchet MS', 'Open Sans', 'Roboto', 'Lato', 'Amiri', 'Apple Chancery',
       'MS Gothic', 'MS PGothic', 'MS UI Gothic', 'MS Mincho', 'Yu Gothic', 'Yu Mincho', 'Meiryo', 'Hiragino Sans', 'Source Han Sans', 'Source Han Serif',
       'SimSun', 'NSimSun', 'SimHei', 'KaiTi', 'FangSong', 'DengXian', 'Microsoft YaHei', 'Microsoft JhengHei', 'PMingLiU', 'MingLiU', 'DFKai-SB', 'PingFang SC', 'Apple LiGothic',
     ];
     for (const [font, names] of Object.entries(KOREAN_FONTS.names)) {
-      for (const n of names) for (const o of others) expect(n.includes(o) || o.includes(n), `${font}: "${n}" and "${o}"`).toBe(false);
+      for (const n of names) for (const o of others) expect(n.includes(o) || o.includes(n) || plain(o).startsWith(plain(n)), `${font}: "${n}" and "${o}"`).toBe(false);
     }
   });
 });
