@@ -61,7 +61,7 @@ sponsored by Ascensio System SIA.
    fonts are generated from ONLYOFFICE's core-fonts the way the image does
    on its first start; each font family's license files, and the notices
    inside its fonts, travel with them (core-fonts-licenses/ in the bundle).
-   The Korean fonts among them (from the release after 0.5.4) are
+   The Korean fonts among them (from 0.5.5) are
    NanumGothic, regular and bold (Copyright (c) 2011 NHN Corporation,
    designed by Sandoll Communications Inc.), and NanumMyeongjo (Copyright (c)
    2010 NHN Corporation, designed by FONTRIX), today NAVER's, with
@@ -90,6 +90,12 @@ sponsored by Ascensio System SIA.
        left as a placeholder, and without the line that gives the editor's
        iframe an empty inline onmousewheel handler (2026-11-08: filex's
        policy refuses inline handlers, and the handler did nothing);
+     - nine modules of web-apps declare a module they use while they load
+       (seven in web-apps/apps/common/main/lib/, and
+       controller/Main.js of the document and presentation editors), and the
+       three editors' main/app.js creates the objects Common.Views and
+       Common.Controllers before the modules that add to them load
+       (scripts/editor/rules.mjs, UNDECLARED and EDITS; 2026-12-25);
      - ONLYOFFICE's license/*.license files, the editors' interface
        templates (web-apps/apps/*/main/{app,lib}/template/*.template) and
        the dictionaries' files (dictionaries/<lang>/*.aff, *.dic and their

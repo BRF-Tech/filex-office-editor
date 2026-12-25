@@ -11,6 +11,13 @@ update.
 
 ### Fixed
 
+- **A presentation that never opened.** Now and then a presentation stayed
+  at "Opening ..." for good - about one opening in twenty where it was
+  measured, in 0.5.4 too - and closing it and trying again was the only way.
+  A part of ONLYOFFICE's editor used another without saying that it needs
+  it, so the editor stopped whenever the other arrived later. All 566
+  modules of the three editors were read for the same mistake: 22 had it,
+  and each now gets what it needs first, whatever the order.
 - **Korean text is drawn.** Korean documents, workbooks and presentations
   opened blank in the editor, and their PDFs, prints and thumbnails were
   blank too: the app had no font with the Korean syllables. It now carries
@@ -19,7 +26,9 @@ update.
   that ask for Malgun Gothic, Gulim, Dotum, Batang, Gungsuh and other common
   Korean fonts, by their English or Korean names, get the nearest the app
   has. Text that names no Korean font, in any other language, keeps the font
-  it had, Chinese and Japanese included.
+  it had, Chinese and Japanese included. Turkish and other accented letters
+  in Batang, Gungsuh and the like do not match the rest of their word: the
+  serif Korean font has none.
 
 ### Changed
 
@@ -27,8 +36,8 @@ update.
 - playwright-core 1.66.1 (was 1.66.0).
 - typescript 7.1.2 (was 7.0.2).
 - `layout-host.wasm`, the JavaScript engine of the page layout on the server,
-  is quickjs-ng **0.19.0** (0.18.0), with its
-  security fixes (use-after-frees among them).
+  is quickjs-ng **0.19.0** (0.18.0), with its security fixes
+  (use-after-frees among them).
 
 ## [0.5.4] - 2026-12-04
 

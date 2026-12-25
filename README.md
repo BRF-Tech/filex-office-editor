@@ -397,6 +397,8 @@ npm run test:x2t      # the x2t in dist/x2t (checked against the pin), then its 
 npm run editor        # bash scripts/extract-editor.sh: the editor bundle (needs docker)
 npm run build         # node scripts/build-app.mjs: the app's bundle, dist/ui.zip
 npm run e2e           # node e2e/run.mjs: the bundle in Chromium, Firefox and WebKit
+node scripts/editor/scan-modules.mjs   # dist/editor: modules that use another without declaring it
+node e2e/late-modules.mjs              # the bundle with the editors' modules arriving in the worst order
 ```
 
 ## The editor bundle
@@ -483,7 +485,7 @@ are what refuse.
 
 Until 0.5.4 the bundle's only Korean font was the fallback, Droid Sans
 Fallback, which has 3 of the 11,172 Hangul syllables: Korean text was empty
-boxes in the editor and blank in PDFs, prints and thumbnails. After 0.5.4
+boxes in the editor and blank in PDFs, prints and thumbnails. From 0.5.5
 the bundle carries NanumGothic (regular and bold) and NanumMyeongjo, from
 core-fonts, under the SIL Open Font License 1.1, each pinned by its SHA-256
 (`KOREAN_FILES`, `scripts/editor/rules.mjs`):
@@ -513,12 +515,12 @@ are drawn and their PDFs hold the text (ko.docx: 6 syllables before, 1,464
 after). Turkish and German in Malgun Gothic and Gulim is drawn whole, each
 word in Open Sans alone, as before; in Batang the letters NanumMyeongjo
 lacks (ğ, ş, İ, ö, ü, ...) stand out from the rest of their word and its ı
-and ß are set wide, where 0.5.4 drew the word in one sans-serif font. The PDFs of the Turkish, Arabic,
-Hebrew, Chinese and Japanese documents that name no Korean font are the same
-size, text and pixels, their thumbnails (and the browser's screenshots,
-taken of all but the Hebrew ones) the same bytes, and 520 other font names
-(sdkjs's dictionary and common ones, plain "Noto Sans" and "Noto Serif"
-among them) find the font they found.
+and ß are set wide, where 0.5.4 drew the word in one sans-serif font. The
+PDFs of the Turkish, Arabic, Hebrew, Chinese and Japanese documents that
+name no Korean font are the same size, text and pixels, their thumbnails
+(and the browser's screenshots, taken of all but the Hebrew ones) the same
+bytes, and 520 other font names (sdkjs's dictionary and common ones, plain
+"Noto Sans" and "Noto Serif" among them) find the font they found.
 
 Two corrections came from the browser measurement (2026-10-08):
 
@@ -554,6 +556,17 @@ the lock file (`changed`, `added`) and in the bundle itself
   edit names its line by a pattern that must match exactly once, so a
   release that moves it stops the build. The browser run fails on any
   Content Security Policy violation in the app's pages.
+- **Modules declare what they load after** (`UNDECLARED` and `EDITS`,
+  `scripts/editor/rules.mjs`). The editors load about 190 scripts one by
+  one, and nine used another while loading without naming it in `define()`:
+  when that one arrived later the editor stopped, and the page stayed at
+  "Opening ..." (0.5.4 and before: ColorPaletteExt without BaseView, 3 of 60
+  openings of a presentation). Another 13 add to `Common.Views` or
+  `Common.Controllers` and counted on another module to have made it; each
+  editor's `app.js` now makes both first. `scripts/editor/scan-modules.mjs`
+  finds such uses (run it on a new ONLYOFFICE release), and
+  `e2e/late-modules.mjs` holds each such module back until all others are in
+  and opens a document, then shuffles the order.
 - **The font list** (`sdkjs/common/AllFonts.js`) uses the Korean fonts for
   Korean alone ([Korean](#korean)).
 - **The storage stand-in** (`filex/storage.js`) is the first script of
