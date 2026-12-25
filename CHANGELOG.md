@@ -14,6 +14,9 @@ update.
 - playwright-core 1.66.0 (was 1.65.2).
 - playwright-core 1.66.1 (was 1.66.0).
 - typescript 7.1.2 (was 7.0.2).
+- `layout-host.wasm`, the JavaScript engine of the page layout on the server,
+  is quickjs-ng **0.19.0** (0.18.0), with its
+  security fixes (use-after-frees among them).
 
 ## [0.5.4] - 2026-12-04
 

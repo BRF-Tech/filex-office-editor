@@ -309,7 +309,7 @@ x2t has no layout of its own: a Document Server runs sdkjs, the editor's
 JavaScript, in V8 (doctrenderer) to lay the document out, and x2t turns the
 drawing into a PDF or an image. In the browser the editor is that layout. On
 a server, `server/layout/worker.js` runs the same sdkjs in **QuickJS-ng
-0.18.0** (0.4.0: 0.17.0) under wazero:
+0.19.0** (0.5.0 to 0.5.4: 0.18.0; 0.4.0: 0.17.0) under wazero:
 
 - the scripts doctrenderer loads, in its order (core
   `DesktopEditor/doctrenderer/editors.cpp`): `native.js`,
@@ -343,6 +343,10 @@ a server, `server/layout/worker.js` runs the same sdkjs in **QuickJS-ng
 - **`layout-host.wasm`** (`server/layout/host`): quickjs-ng with
   `compileScript`/`runBytecode`, so the worker keeps sdkjs as QuickJS
   bytecode (without the functions' source text) and does not parse it again.
+  The bytecode belongs to the engine that wrote it: quickjs-ng 0.19.0 writes
+  version 30 and refuses 0.18.0's 29. filex keeps it by `engine.zip`'s
+  SHA-256, so an update writes its own; give `office-convert -bytecode` a new
+  directory after changing `layout-host.wasm`.
 
 ### Measured
 
@@ -383,6 +387,11 @@ Server image's x2t + doctrenderer (allfontsgen run as on its first start).
 - **Memory**: the whole process (Go, x2t's instance, the worker) peaked at
   600-1,075 MB, and grew on a warm worker (report.xlsx three times: 612,
   832, 1,440 MB) - F3 starts a new worker after a number of jobs.
+- **quickjs-ng 0.19.0 against 0.18.0** (2026-12-25, a GitHub-hosted runner,
+  19 documents: docx, xlsx, pptx, odt and ods in Turkish, Korean, Chinese
+  and Japanese, Arabic and Hebrew): every PNG and HTML the same bytes, every
+  PDF the same size, text and pixels. The layout takes 1-2 % longer, a
+  worker starts in 1.25 s (1.21 s) on its bytecode, the memory is the same.
 - The Document Server's own x2t + doctrenderer: about 1 s for these
   documents (0.85-1.3 s), 3.4-9.8 s for its own samples to PDF, 7 s for a
   96-page .doc - V8 with its snapshots and native FreeType.
