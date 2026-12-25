@@ -28,6 +28,7 @@ export const FONT_EXCLUDE = [
   'takao-gothic',
   'nanum/NanumBarunGothic.ttf',
   'nanum/NanumBarunGothicBold.ttf',
+  'nanum/NanumMyeongjoBold.ttf',
   'nanum/NanumSquareB.ttf',
   'nanum/NanumSquareR.ttf',
   'noto/Noto_Sans_KR',
@@ -37,13 +38,15 @@ export const FONT_EXCLUDE = [
 
 /**
  * The Korean fonts (Nanum, NAVER, SIL OFL 1.1), from the image's core-fonts,
- * by their SHA-256: a build with other bytes stops.
+ * by their SHA-256: a build with other bytes stops. NanumMyeongjoBold says
+ * "regular" inside (OS/2 fsSelection 0x40), so allfontsgen takes it for a
+ * second regular and drops one of the two; it is left out, and bold Batang is
+ * NanumMyeongjo with sdkjs's own emboldening.
  */
 export const KOREAN_FILES = {
   'nanum/NanumGothic.ttf': '48a28e97b34fc8e5b157657633670cd1b7de126cfc414da65ce9c3d5bc8be733',
   'nanum/NanumGothicBold.ttf': '454eb3f503f377782a99eb84fc4bb7dde22a0f075d41b47427737f2985053bc9',
   'nanum/NanumMyeongjo.ttf': 'a21faae83d2d16d11c639f04f25fbe410eda905969ad75eff50d63ca31569f25',
-  'nanum/NanumMyeongjoBold.ttf': 'cb47c5d029dd5ee5b8f6fe142c468d670edbe4e9caaad33b91e6ac399e99194a',
 };
 
 /**
