@@ -29,6 +29,9 @@
 #                                        files, read by the bundle step for
 #                                        the notices inside them (the web
 #                                        fonts in fonts/ are encoded copies)
+#   own-fonts/AllFonts.js                the font list generated without the
+#                                        Korean fonts (a note to the bundle
+#                                        step, scripts/editor/fontlist.mjs)
 #   ds-version                           the package version (9.4.0-129)
 #
 # Nothing is trimmed here: what the bundle keeps is decided in one place,
@@ -50,6 +53,7 @@ set -euo pipefail
 DS=/var/www/onlyoffice/documentserver
 OUT=/out/raw
 FIN=/tmp/fonts-in
+OWN=/tmp/fonts-own
 
 : "${HOST_UID:?}" "${HOST_GID:?}"
 if [ ! -d "$DS/web-apps" ] || [ ! -x "$DS/server/tools/allfontsgen" ]; then
@@ -57,8 +61,8 @@ if [ ! -d "$DS/web-apps" ] || [ ! -x "$DS/server/tools/allfontsgen" ]; then
   exit 1
 fi
 
-rm -rf "$OUT" "$FIN"
-mkdir -p "$OUT" "$FIN"
+rm -rf "$OUT" "$FIN" "$OWN" /tmp/own-out
+mkdir -p "$OUT" "$FIN" /tmp/own-out/fonts
 
 cp -a "$DS/core-fonts/." "$FIN/"
 for entry in ${FONT_EXCLUDE:-}; do
@@ -82,6 +86,21 @@ echo "in-image: fonts (AllFonts.js, font files, thumbnails)"
   --images="$DS/sdkjs/common/Images" \
   --selection="$DS/server/FileConverter/bin/font_selection.bin" \
   --output-web="$DS/fonts" \
+  --use-system="false" \
+  --use-system-user-fonts="false"
+
+# The same list without the Korean fonts: bundle.mjs takes from it which font
+# draws every character but Hangul (fontlist.mjs says why).
+echo "in-image: the font list without the Korean fonts"
+mkdir -p "$OWN" "$OUT/own-fonts"
+cp -a "$FIN/." "$OWN/"
+rm -rf "${OWN:?}/nanum"
+"$DS/server/tools/allfontsgen" \
+  --input="$OWN" \
+  --allfonts-web="$OUT/own-fonts/AllFonts.js" \
+  --allfonts="/tmp/own-out/AllFonts.js" \
+  --selection="/tmp/own-out/font_selection.bin" \
+  --output-web="/tmp/own-out/fonts" \
   --use-system="false" \
   --use-system-user-fonts="false"
 

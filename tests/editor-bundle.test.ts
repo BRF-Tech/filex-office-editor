@@ -148,8 +148,8 @@ describe('what the bundle keeps', () => {
   });
 
   it('leaves out the large CJK fonts and keeps the metric stand-ins', () => {
-    for (const f of ['arphic-ukai', 'wqy-zenhei', 'takao-gothic', 'nanum', 'noto/Noto_Sans_KR']) expect(FONT_EXCLUDE).toContain(f);
-    for (const f of ['liberation', 'crosextra', 'caladea', 'dejavu', 'droid', 'noto', 'openoffice', 'asana']) expect(FONT_EXCLUDE).not.toContain(f);
+    for (const f of ['arphic-ukai', 'wqy-zenhei', 'takao-gothic', 'nanum/NanumBarunGothic.ttf', 'noto/Noto_Sans_KR']) expect(FONT_EXCLUDE).toContain(f);
+    for (const f of ['nanum', 'liberation', 'crosextra', 'caladea', 'dejavu', 'droid', 'noto', 'openoffice', 'asana']) expect(FONT_EXCLUDE).not.toContain(f);
   });
 
   it("follows filex's served list and path rule", () => {

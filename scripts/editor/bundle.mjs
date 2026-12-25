@@ -27,14 +27,16 @@ import { fileURLToPath } from 'node:url';
 
 import { validatePin } from '../upstream-watch.mjs';
 import { compareNames, writeZip } from '../lib/zip.mjs';
+import { koreanFontList } from './fontlist.mjs';
 import { fontNotices } from './fontnames.mjs';
 import { inlineCodeIn, transformHtml } from './html.mjs';
-import { BUDGET, CHANGES_DATED, EDITED_PATHS, FONT_EXCLUDE, LIMITS, checkBundle, classify, editScript, isHtml, pathOK, servedType } from './rules.mjs';
+import { BUDGET, CHANGES_DATED, EDITED_PATHS, FONT_EXCLUDE, KOREAN_FILES, KOREAN_FONTS, LIMITS, checkBundle, classify, editScript, isHtml, pathOK, servedType } from './rules.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(here, '..', '..');
 const PREFIX = 'editor/';
 const STORAGE = 'filex/storage.js';
+const FONT_LIST = 'sdkjs/common/AllFonts.js';
 
 const sha256 = (b) => createHash('sha256').update(b).digest('hex');
 const mib = (n) => `${(n / 1048576).toFixed(1)} MiB`;
@@ -108,10 +110,10 @@ export function buildBundle({ raw, pin }) {
     files.set(p, data);
   };
 
-  // ds-version and core-fonts-src/ are in-image.sh's notes to this step,
+  // ds-version, core-fonts-src/ and own-fonts/ are in-image.sh's notes to this step,
   // not files of the image's editor.
   for (const rel of walk(raw)) {
-    if (rel === 'ds-version' || rel.startsWith('core-fonts-src/')) continue;
+    if (rel === 'ds-version' || rel.startsWith('core-fonts-src/') || rel.startsWith('own-fonts/')) continue;
     const c = classify(rel);
     if (c.action === 'drop') {
       const d = (dropped[c.why] ??= { files: 0, bytes: 0 });
@@ -135,6 +137,18 @@ export function buildBundle({ raw, pin }) {
     files.set(p, Buffer.from(r.text, 'utf8'));
     const note = `${r.changes.join('; ')} (${CHANGES_DATED})`;
     changed[p] = changed[p] ? `${changed[p]}; ${note}` : note;
+  }
+
+  // The Korean fonts: the files the rules pin, used for Korean alone.
+  for (const [f, sum] of Object.entries(KOREAN_FILES)) {
+    const got = sha256(readFileSync(path.join(raw, 'core-fonts-src', f)));
+    if (got !== sum) throw new Error(`core-fonts/${f}: SHA-256 ${got}, the rules pin ${sum} (scripts/editor/rules.mjs KOREAN_FILES)`);
+  }
+  {
+    const own = readFileSync(path.join(raw, 'own-fonts', 'AllFonts.js'), 'utf8');
+    const r = koreanFontList(files.get(FONT_LIST).toString('utf8'), own, KOREAN_FONTS);
+    files.set(FONT_LIST, Buffer.from(r.text, 'utf8'));
+    changed[FONT_LIST] = `${r.changes.join('; ')} (${CHANGES_DATED})`;
   }
 
   // The HTML pages: inline code out, the storage stand-in first.
