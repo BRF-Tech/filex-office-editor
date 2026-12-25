@@ -18,7 +18,7 @@ import { describe, expect, it } from 'vitest';
 
 import { diffLocks } from '../scripts/editor/bundle.mjs';
 import { inlineCodeIn, isExecutableType, transformHtml } from '../scripts/editor/html.mjs';
-import { BUDGET, EDITED_PATHS, FONT_EXCLUDE, LIMITS, checkBundle, classify, editScript, pathOK, servedType } from '../scripts/editor/rules.mjs';
+import { BUDGET, EDITED_PATHS, UNDECLARED, FONT_EXCLUDE, LIMITS, checkBundle, classify, editScript, pathOK, servedType } from '../scripts/editor/rules.mjs';
 import { crc32, readZip, writeZip } from '../scripts/lib/zip.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -190,12 +190,33 @@ describe("scripts edited by their text (rules.mjs EDITS)", () => {
     expect(r.text).not.toMatch(/onmousewheel/);
     expect(r.text).toBe(createIframe.replace('        iframe.setAttribute("onmousewheel",""); // for Safari on Mac\n', ''));
     expect(r.changes).toEqual([expect.stringMatching(/onmousewheel/)]);
-    expect(EDITED_PATHS).toEqual([API]);
+    expect(EDITED_PATHS).toContain(API);
   });
 
   it('stops the build when the line is not there exactly once (an upstream release moved it)', () => {
     expect(() => editScript(API, 'iframe.setAttribute("allow", "x");\n')).toThrow(/0 times/);
     expect(() => editScript(API, createIframe + createIframe)).toThrow(/2 times/);
+  });
+
+  it('declares what a module uses while it loads, after what it declares already', () => {
+    const LIB = 'web-apps/apps/common/main/lib/';
+    expect(editScript(`${LIB}component/ColorPaletteExt.js`, "define([], function () { 'use strict';\n").text).toBe("define(['common/main/lib/component/BaseView'], function () { 'use strict';\n");
+    const dialog = "define([\n    'text!common/main/lib/template/ExtendedColorDialog.template',\n    'common/main/lib/component/MaskedField',\n], function (dlgTemplate) {\n";
+    const r = editScript(`${LIB}view/ExtendedColorDialog.js`, dialog);
+    const seen: string[][] = [];
+    new Function('define', `${r.text}});`)((deps: string[]) => seen.push(deps));
+    expect(seen).toEqual([['text!common/main/lib/template/ExtendedColorDialog.template', 'common/main/lib/component/MaskedField', 'common/main/lib/component/Window']]);
+    for (const p of Object.keys(UNDECLARED)) expect(EDITED_PATHS).toContain(p);
+  });
+
+  it("creates the namespaces before an editor's modules load, and keeps ones that are there", () => {
+    for (const editor of ['documenteditor', 'spreadsheeteditor', 'presentationeditor']) {
+      const r = editScript(`web-apps/apps/${editor}/main/app.js`, '    Common.Locale.apply(function(){\n    });\n');
+      const Common: Record<string, unknown> = { Views: { kept: 1 } };
+      Common.Locale = { apply: () => expect(Common).toMatchObject({ Views: { kept: 1 }, Controllers: {} }) };
+      new Function('Common', r.text)(Common);
+
+    }
   });
 
   it('changes no other file', () => {

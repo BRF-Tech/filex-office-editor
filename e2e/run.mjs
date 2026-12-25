@@ -1810,56 +1810,71 @@ async function main() {
     for (const engine of o.engines) {
       const browser = await pw[engine].launch({ headless: true });
       report.engines[engine] = browser.version();
+      // What the pages threw, said with a failure: why an editor never opened.
+      let thrown = [];
+      const newContext = browser.newContext.bind(browser);
+      browser.newContext = async (...a) => {
+        const ctx = await newContext(...a);
+        ctx.on('weberror', (e) => thrown.push(String(e.error()?.stack ?? e.error()).split('\n').slice(0, 2).join(' ').slice(0, 300)));
+        return ctx;
+      };
+      const why = (r) => {
+        const errors = [...new Set(thrown)];
+        thrown = [];
+        if (r.ok) return '';
+        r.pageErrors = errors;
+        return `: ${[...r.problems, ...errors.slice(0, 3).map((e) => `page error: ${e}`)].join('; ')}`;
+      };
       for (const doc of o.docs) {
         const r = await runOne(browser, server, engine, doc, o);
         report.results.push(r);
         const open = r.steps.find((s) => s.name === 'opened');
-        console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${doc}${open ? ` opened in ${(open.ms / 1000).toFixed(1)} s` : ''}${r.ok ? '' : `: ${r.problems.join('; ')}`}`);
+        console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${doc}${open ? ` opened in ${(open.ms / 1000).toFixed(1)} s` : ''}${why(r)}`);
       }
       if (o.settings) {
         const r = await settingsRun(browser, server, engine);
         report.results.push(r);
-        console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${r.doc}${r.ok ? '' : `: ${r.problems.join('; ')}`}`);
+        console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${r.doc}${why(r)}`);
       }
       if (o.phone) {
         const r = await phoneRun(browser, server, engine, o);
         report.results.push(r);
-        console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${r.doc}${r.ok ? '' : `: ${r.problems.join('; ')}`}`);
+        console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${r.doc}${why(r)}`);
       }
       for (const doc of o.formula ? ['formula.odt', 'formula-nostyle.odt'] : []) {
         const r = await formulaRun(browser, server, engine, doc);
         report.results.push(r);
-        console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${r.doc}${r.ok ? '' : `: ${r.problems.join('; ')}`}`);
+        console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${r.doc}${why(r)}`);
       }
       for (const doc of o.pictures ? PICTURE_DOCS : []) {
         const r = await picturesRun(browser, server, engine, doc);
         report.results.push(r);
-        console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${r.doc}${r.ok ? '' : `: ${r.problems.join('; ')}`}`);
+        console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${r.doc}${why(r)}`);
       }
       for (const locale of o.csvDates ? Object.keys(CSV_DATES) : []) {
         const r = await csvDatesRun(browser, server, engine, locale);
         report.results.push(r);
-        console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${r.doc}${r.ok ? '' : `: ${r.problems.join('; ')}`}`);
+        console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${r.doc}${why(r)}`);
       }
       if (o.stop) {
         const r = await stopRun(browser, server, engine);
         report.results.push(r);
-        console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${r.doc}${r.ok ? '' : `: ${r.problems.join('; ')}`}`);
+        console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${r.doc}${why(r)}`);
       }
       if (o.encrypted) {
         const r = await encryptedRun(browser, server, engine, o);
         report.results.push(r);
-        console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${r.doc}${r.ok ? '' : `: ${r.problems.join('; ')}`}`);
+        console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${r.doc}${why(r)}`);
       }
       if (o.together) {
         const r = await togetherRun(browser, server, engine, o);
         report.results.push(r);
-        console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${r.doc}${r.ok ? '' : `: ${r.problems.join('; ')}`}`);
+        console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${r.doc}${why(r)}`);
       }
       if (o.about) {
         const r = await aboutRun(browser, server, engine, o);
         report.results.push(r);
-        console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${r.doc}${r.ok ? '' : `: ${r.problems.join('; ')}`}`);
+        console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${r.doc}${why(r)}`);
       }
       if (o.shots) report.shots = [...(report.shots ?? []), ...(await shots(browser, server, engine))];
       await browser.close();

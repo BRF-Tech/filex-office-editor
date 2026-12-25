@@ -210,6 +210,46 @@ const RULES = [
   },
 ];
 
+const LIB = 'web-apps/apps/common/main/lib/';
+
+/**
+ * Modules that use another one while they load and do not declare it, and
+ * what each needs declared (scripts/editor/scan-modules.mjs finds them).
+ * The editors load their modules one by one, in the order they arrive: when
+ * the other one came later the editor stopped before the document opened.
+ */
+export const UNDECLARED = {
+  [`${LIB}component/ColorPaletteExt.js`]: ['common/main/lib/component/BaseView'],
+  [`${LIB}component/HSBColorPicker.js`]: ['common/main/lib/component/BaseView'],
+  [`${LIB}component/MaskedField.js`]: ['common/main/lib/component/BaseView'],
+  [`${LIB}component/TextareaField.js`]: ['common/main/lib/component/BaseView'],
+  [`${LIB}component/DimensionPicker.js`]: ['common/main/lib/util/utils'],
+  [`${LIB}component/ComboBoxFonts.js`]: ['common/main/lib/util/utils', 'common/main/lib/controller/Desktop'],
+  [`${LIB}view/ExtendedColorDialog.js`]: ['common/main/lib/component/Window'],
+  'web-apps/apps/documenteditor/main/app/controller/Main.js': ['common/main/lib/util/utils'],
+  'web-apps/apps/presentationeditor/main/app/controller/Main.js': ['common/main/lib/util/utils'],
+};
+
+/** The edit that declares `modules` too: at the end of define()'s list, so the function's parameters stay. */
+function declares(path, modules) {
+  return {
+    path,
+    re: /^define\(\[([^\]]*?),?\s*\]/gm,
+    replace: (_all, list) => `define([${list}${list.trim() ? ', ' : ''}${modules.map((m) => `'${m}'`).join(', ')}]`,
+    why: `declares ${modules.map((m) => m.slice(m.lastIndexOf('/') + 1)).join(' and ')}, which it uses while it loads`,
+  };
+}
+
+/** The edit that creates Common.Views and Common.Controllers before an editor's modules load. */
+function namespaces(editor) {
+  return {
+    path: `web-apps/apps/${editor}/main/app.js`,
+    re: /^([ \t]*)Common\.Locale\.apply\(/gm,
+    replace: '$1Common.Views = Common.Views || {};\n$1Common.Controllers = Common.Controllers || {};\n$&',
+    why: 'creates Common.Views and Common.Controllers before the modules that add to them load',
+  };
+}
+
 /**
  * Edits of a script's text, made after the rules above (on the served name):
  * each pattern must match exactly once - an upstream release that moves or
@@ -232,6 +272,8 @@ const EDITS = [
     replace: '',
     why: "the editor iframe's empty inline onmousewheel handler left out (filex's policy refuses inline handlers; it did nothing)",
   },
+  ...Object.entries(UNDECLARED).map(([path, modules]) => declares(path, modules)),
+  ...['documenteditor', 'spreadsheeteditor', 'presentationeditor'].map(namespaces),
 ];
 
 /** The edits that apply to a served path. */
