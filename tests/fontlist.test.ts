@@ -54,6 +54,7 @@ describe('the Korean fonts in the font list', () => {
     const after = fontRecords(koreanFontList(all, own, rules).text);
     expect(after.map((r) => [r.name, r.names])).toEqual([['Arial', []], ['Droid', []], ['Gothic', ['고딕', 'Malgun', '맑은 고딕']], ['Myeongjo', ['Batang']]]);
     expect(after.map((r) => r.body[20])).toEqual([2, 2, 127, 127]);
+    expect(after.map((r) => r.body.readInt16LE(62))).toEqual([0x0707, 0x0707, 0, 0]);
     expect(after[0].body.equals(before[0].body)).toBe(true);
     expect(fontNames(all)).toEqual(['Arial', 'Droid', 'Gothic', 'Myeongjo']);
   });

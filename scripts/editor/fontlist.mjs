@@ -15,9 +15,9 @@
 //   - g_fonts_selection_bin is where sdkjs looks up the font a document
 //     names. A name nobody has goes to the nearest font by PANOSE and
 //     coverage, and a Korean font is near many Chinese and Japanese ones. The
-//     Korean fonts get a PANOSE family no request is near, and the names they
-//     stand in for (rules.mjs KOREAN_FONTS) beside their own: an exact name
-//     wins at once.
+//     Korean fonts get a PANOSE family no request is near and no average
+//     width, and the names they stand in for (rules.mjs KOREAN_FONTS) beside
+//     their own: an exact name wins at once.
 
 const ASSIGN = {
   infos: /window\["__fonts_infos"\]\s*=\s*(\[[\s\S]*?\]);/,
@@ -55,6 +55,8 @@ const PANOSE = 10;
 const TAIL = 6 * 4 + 11 * 2;
 /** bFamilyType of PANOSE ends at 5: each step away costs 1000 (sdkjs map.js GetPanosePenalty). */
 const NEAR_NOTHING = 127;
+/** xAvgCharWidth, after the PANOSE, the ranges and four 16-bit fields. 0 costs 4000 for a request without a PANOSE (Monotype Koufi's): GetAvgWidthPenalty. */
+const AVG_WIDTH_AT = 5 * 4 + PANOSE + 6 * 4 + 4 * 2;
 
 /** The records of g_fonts_selection_bin (version 2), each with its names; `body` is what follows them. */
 export function fontRecords(text) {
@@ -160,6 +162,7 @@ export function koreanFontList(all, own, { fonts, blocks }) {
     for (const n of stands) if (known.has(n)) throw new Error(`AllFonts.js: ${n} is in the bundle itself, ${r.name} cannot stand in for it`);
     r.names = [...r.names, ...stands];
     r.body.writeUInt8(NEAR_NOTHING, 5 * 4);
+    r.body.writeInt16LE(0, AVG_WIDTH_AT);
   }
 
   let text = all;
