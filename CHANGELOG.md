@@ -12,7 +12,7 @@ update.
 ### Fixed
 
 - **A presentation that never opened.** Now and then a presentation stayed
-  at "Opening ..." for good - about one opening in thirty where it was
+  at "Opening ..." for good - about one opening in twenty where it was
   measured, in 0.5.4 too - and closing it and trying again was the only way.
   A part of ONLYOFFICE's editor used another without saying that it needs
   it, so the editor stopped whenever the other arrived later. All 566

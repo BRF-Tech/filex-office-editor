@@ -5,7 +5,7 @@
 // scripts one by one; a module that uses another while it loads and does not
 // declare it works only while the other happens to come first. When it did
 // not, the editor stopped and the page stayed at "Opening ..." (0.5.4:
-// ColorPaletteExt without BaseView, about one presentation in thirty).
+// ColorPaletteExt without BaseView, about one presentation in twenty).
 //
 // Here the order is made, not waited for: the scripts a case names are held
 // back until nothing else is on its way, so every module that forgot to
