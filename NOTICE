@@ -61,14 +61,24 @@ sponsored by Ascensio System SIA.
    fonts are generated from ONLYOFFICE's core-fonts the way the image does
    on its first start; each font family's license files, and the notices
    inside its fonts, travel with them (core-fonts-licenses/ in the bundle).
+   The Korean fonts among them (from the release after 0.5.4) are
+   NanumGothic, regular and bold (Copyright (c) 2011 NHN Corporation,
+   designed by Sandoll Communications Inc.), and NanumMyeongjo (Copyright (c)
+   2010 NHN Corporation, designed by FONTRIX), today NAVER's, with
+   Reserved Font Name Nanum, Naver Nanum, NanumGothic, Naver NanumGothic,
+   NanumMyeongjo, Naver NanumMyeongjo, NanumBrush, Naver NanumBrush,
+   NanumPen, Naver NanumPen, under the SIL Open Font License, Version 1.1
+   (core-fonts-licenses/nanum/ in the bundle). The fonts are unchanged, from
+   ONLYOFFICE's core-fonts at tag v10.0.0.169 (nanum/);
+   scripts/editor/rules.mjs pins each file by its SHA-256.
    All of it is under ONLYOFFICE's license (AGPL-3.0 with additional terms)
    and the fonts' own licenses; every copyright, license and origin notice
    they ship is kept.
 
    Changes this project makes to those files, by BRF Tech, 2026-10-08 to
-   2026-11-08 (each one listed with its file in upstream/editor.lock.json,
+   2026-12-25 (each one listed with its file in upstream/editor.lock.json,
    "changed" and "added", and in the bundle as filex/CHANGES.txt, which
-   dates them 2026-11-08, the last change of the rules that make them):
+   dates them 2026-12-25, the last change of the rules that make them):
      - the HTML pages of web-apps: each inline script moved, unchanged, into
        a file next to its page (index.inline-1.js, ...) and loaded from the
        same place; the stylesheet loaded as media="print" with an onload
@@ -87,6 +97,11 @@ sponsored by Ascensio System SIA.
        the Document Server's blank documents
        (document-templates/new/default/new.docx, .xlsx, .pptx) a .bin one;
        their content is unchanged;
+     - sdkjs/common/AllFonts.js, the font list the image generates: the two
+       Korean fonts draw Hangul alone, every other character keeps the font
+       it has in a list generated without them, and they stand in for the
+       Korean fonts a document names (scripts/editor/fontlist.mjs,
+       2026-12-25);
      - parts the app does not use are left out (help pages, the PDF and
        Visio editors, the embedded and forms apps, the macro editor's
        Internet Explorer build, example page and TypeScript declarations

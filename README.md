@@ -426,8 +426,8 @@ in three containers, none of them with network access after the pull:
    apps, the macro editor's Internet Explorer build, example page and
    TypeScript declarations (the macro editor itself stays: macros run), the
    server's script snapshots, the theme sources, the asm.js builds for
-   browsers without WebAssembly, the large CJK fonts (a fallback CJK font
-   stays) and pre-compressed copies; of the dictionaries, those of filex's
+   browsers without WebAssembly, the large CJK fonts (a fallback for
+   Chinese and Japanese stays, and two families for [Korean](#korean)) and pre-compressed copies; of the dictionaries, those of filex's
    interface languages are copied (en_US, tr_TR, de_DE, es_ES, fr_FR, ar -
    18.4 MB zipped, their `.aff` and `.dic` as `.txt`), and a release
    publishes the other 43 for an administrator to add
@@ -456,28 +456,58 @@ third of 9.4's.
 
 | Part | Files | Unpacked (MiB) | Zipped (MiB) |
 |---|---:|---:|---:|
-| Web fonts (generated from core-fonts) | 157 | 38.5 | 19.4 |
+| Web fonts (generated from core-fonts; 157, 38.5 and 19.4 before the Korean ones) | 160 | 51.0 | 25.5 |
 | sdkjs `sdk-all.js` + `sdk-all-min.js` (word, cell, slide) | 6 | 31.5 (94.7) | 8.5 (15.7) |
 | Presentation themes (36) | 144 | 20.7 | 13.8 |
 | sdkjs images (font and theme thumbnails, cursors, icons) | 217 | 14.0 | 11.9 |
 | web-apps: the three editors, common, vendor, the interface templates | 979 (969) | 35.2 (34.9) | 10.0 |
 | web-apps locales (46 languages, three editors) | 138 | 44.3 (43.8) | 8.4 (8.3) |
 | sdkjs common (font, zlib, hash, spell engines; SmartArt; charts) | 170 | 16.2 (16.3) | 3.4 |
-| Licenses, notices, `filex/`, the three blank documents | 78 (79) | 0.4 | 0.1 |
+| Licenses, notices, `filex/`, the three blank documents | 80 (79) | 0.4 | 0.1 |
 | The three phone apps (`web-apps/apps/*/mobile`, with their pages' moved inline scripts) | 742 (743) | 23.2 (22.9) | 5.6 (5.5) |
 | The dictionaries of filex's six interface languages (`.aff`, `.dic`, `hyph_` patterns, their licences) | 46 | 52.0 | 17.6 |
 | The macro editor (`web-apps/vendor/monaco`) | 117 | 15.3 | 3.3 |
-| **The editor bundle** | **2,794** (2,786) | **291.4** (353.5) | **102.5** (109.4) |
-| **The app's bundle** (`ui.zip` of 0.5.0: with x2t, 56.0 MiB unpacked, and the app; built in the pinned Node image; 0.4.0's was 119.9 MiB, 0.3.1's, 0.3.0's, 0.2.0's and 0.1.1's 98.3 MiB, 0.1.0's 98.2 MiB) | **2,804** (2,796) | **347.6** (391.9) | **114.9** (119.9) |
+| **The editor bundle** | **2,799** (2,786) | **304.0** (353.5) | **108.6** (109.4) |
+| **The app's bundle** (`ui.zip` with the Korean fonts: with x2t, 56.0 MiB unpacked, and the app; 0.5.0's to 0.5.4's was 114.9 MiB, 0.4.0's was 119.9 MiB, 0.3.1's, 0.3.0's, 0.2.0's and 0.1.1's 98.3 MiB, 0.1.0's 98.2 MiB) | **2,809** (2,796) | **360.2** (391.9) | **121.0** (119.9) |
 
 filex's limits are 128 MiB zipped, 512 MiB unpacked, 20,000 files and
 64 MiB a file; the largest files are `x2t.wasm` (55.8 MiB; 38.1 MiB in
 0.4.0), the Turkish dictionary (`tr_TR.dic`, 34.5 MiB) and
 `sdkjs/cell/sdk-all.js` (10.0 MiB; 30.9 MiB with 9.4). The editor part is
-107.5 MB in 2,794 files (9.4's: 114.7 MB in 2,786), within the 120 MB
+113.9 MB in 2,799 files (9.4's: 114.7 MB in 2,786), within the 120 MB
 and 3,000 files the build aims for (`BUDGET`, `scripts/editor/rules.mjs`;
 what grows next goes to the files an administrator adds) - filex's limits
 are what refuse.
+
+#### Korean
+
+Until 0.5.4 the bundle's only Korean font was the fallback, Droid Sans
+Fallback, which has 3 of the 11,172 Hangul syllables: Korean text was empty
+boxes in the editor and blank in PDFs, prints and thumbnails. After 0.5.4
+the bundle carries NanumGothic (regular and bold) and NanumMyeongjo, from
+core-fonts, under the SIL Open Font License 1.1, each pinned by its SHA-256
+(`KOREAN_FILES`, `scripts/editor/rules.mjs`):
+
+- They stand in for the Korean fonts a document names, by the English or the
+  Korean name (`KOREAN_FONTS`): NanumGothic for Malgun Gothic, Gulim, Dotum
+  and other sans-serif ones, NanumMyeongjo for Batang, Gungsuh and other
+  serif ones. Widths are close to theirs, not the same, so a line may break
+  elsewhere than in Word.
+- NanumGothic draws the Hangul of any text whose own font has none.
+- Nothing else changes: `scripts/editor/fontlist.mjs` takes the font of
+  every other character from a list generated without them, so Chinese and
+  Japanese text keeps its shapes. Hanja in Batang come from Droid Sans
+  Fallback, as NanumMyeongjo has none; old Hangul (Jamo outside today's
+  syllables) is not covered in full.
+
+Measured 2026-12-25 on a GitHub-hosted runner against 0.5.4, in Chromium
+and on the server's engine: documents, workbooks and presentations naming
+eight Korean fonts (or none), with syllables, both kinds of Jamo and Hanja,
+are drawn and their PDFs hold the text (ko.docx: 6 syllables before, 1,464
+after). The PDFs of the Turkish, Arabic, Hebrew, Chinese and Japanese
+documents are the same size, text and pixels, their thumbnails (and the
+browser's screenshots, taken of all but the Hebrew ones) the same bytes, and 502 other font names (sdkjs's dictionary
+and common Chinese and Japanese ones) find the font they found.
 
 Two corrections came from the browser measurement (2026-10-08):
 
@@ -513,6 +543,8 @@ the lock file (`changed`, `added`) and in the bundle itself
   edit names its line by a pattern that must match exactly once, so a
   release that moves it stops the build. The browser run fails on any
   Content Security Policy violation in the app's pages.
+- **The font list** (`sdkjs/common/AllFonts.js`) uses the Korean fonts for
+  Korean alone ([Korean](#korean)).
 - **The storage stand-in** (`filex/storage.js`) is the first script of
   every page: in filex's sandboxed frame the browser refuses
   `localStorage`, where the editor keeps its settings; the page gets an

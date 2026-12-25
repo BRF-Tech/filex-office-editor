@@ -274,8 +274,9 @@ export const LIMITS = {
 // 0.4.0 raised it from 100 MB and 2000 files: the spelling dictionaries of
 // filex's own interface languages travel in the bundle (about 18 MB zipped,
 // tr_TR alone 14 MB) and the macro editor is kept, so the editor part is
-// 114.7 MB in 2786 files. Every other language is an extra the administrator
-// adds from the release (ui.extras). The whole ui.zip is then about 120 MiB
+// 114.7 MB in 2786 files (113.9 MB in 2799 with 10.0 and the Korean fonts).
+// Every other language is an extra the administrator adds from the release
+// (ui.extras). The whole ui.zip is then about 120 MiB
 // of filex's default 128 MiB (LIMITS.zipBytes, apps.max_ui_mb): what grows
 // next goes to the extras, not the bundle.
 export const BUDGET = { zipBytes: 120 * 1000 * 1000, files: 3000 };
