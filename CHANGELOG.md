@@ -22,8 +22,8 @@ ONLYOFFICE Docs 10.0.0 and x2t `v10.0.0.169+1` as in 0.5.4.
   A part of ONLYOFFICE's editor used another without saying that it needs
   it, so the editor stopped whenever the other arrived later. All 566
   modules of the three editors, for documents and workbooks too, were read
-  for the same mistake: 22 had it,
-  and each now gets what it needs first, whatever the order.
+  for the same mistake: 22 had it, and each now gets what it needs first,
+  whatever the order.
 - **Korean text is drawn.** Korean documents, workbooks and presentations
   opened blank in the editor, and their PDFs, prints and thumbnails were
   blank too: the app had no font with the Korean syllables. It now carries
@@ -38,8 +38,7 @@ ONLYOFFICE Docs 10.0.0 and x2t `v10.0.0.169+1` as in 0.5.4.
 
 ### Changed
 
-- playwright-core 1.66.0 (was 1.65.2).
-- playwright-core 1.66.1 (was 1.66.0).
+- playwright-core 1.66.1 (was 1.65.2).
 - typescript 7.1.2 (was 7.0.2).
 - `layout-host.wasm`, the JavaScript engine of the page layout on the server,
   is quickjs-ng **0.19.0** (0.18.0), with its security fixes
