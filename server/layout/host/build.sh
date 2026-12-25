@@ -15,8 +15,8 @@
 
 set -euo pipefail
 
-QJS_VERSION=0.18.0
-QJS_SHA256=28bcd89aa3683fd2a946537e5ce3f11cc46b5cbf3383c7561aaef3df5ff9f1dd
+QJS_VERSION=0.19.0
+QJS_SHA256=99e20b45dc75293abad3a795957de1a5302e16bdbc707c93550aaf20c9891baf
 # wasi-sdk's own image, by its digest: two builds give the same
 # layout-host.wasm, whose SHA-256 upstream/onlyoffice.json pins under
 # "engine" (wasi-sdk 25, built 2024-12-12, measured 2026-10-15 and

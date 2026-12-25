@@ -252,8 +252,9 @@ sponsored by Ascensio System SIA.
    DesktopEditor/doctrenderer, translated in part to JavaScript), so it is
    a modified version of ONLYOFFICE core. The JavaScript engine is
    QuickJS-ng (https://github.com/quickjs-ng/quickjs, MIT): its release's
-   qjs-wasi.wasm, or layout-host.wasm, quickjs-ng 0.18.0 (0.4.0: 0.17.0)
-   built for WASI with server/layout/host/layout-host.c (BRF Tech) by
+   qjs-wasi.wasm, or layout-host.wasm, quickjs-ng 0.19.0 (0.5.0 to
+   0.5.4: 0.18.0; 0.4.0: 0.17.0) built for WASI with
+   server/layout/host/layout-host.c (BRF Tech) by
    server/layout/host/build.sh in wasi-sdk 34's image (wasi-libc, MIT,
    Apache 2.0 with the LLVM exception), which fetches its source by SHA-256;
    engine.zip carries layout-host.wasm, worker.js and the two files of the

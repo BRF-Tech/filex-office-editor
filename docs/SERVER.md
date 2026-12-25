@@ -309,7 +309,7 @@ x2t has no layout of its own: a Document Server runs sdkjs, the editor's
 JavaScript, in V8 (doctrenderer) to lay the document out, and x2t turns the
 drawing into a PDF or an image. In the browser the editor is that layout. On
 a server, `server/layout/worker.js` runs the same sdkjs in **QuickJS-ng
-0.18.0** (0.4.0: 0.17.0) under wazero:
+0.19.0** (0.5.0 to 0.5.4: 0.18.0; 0.4.0: 0.17.0) under wazero:
 
 - the scripts doctrenderer loads, in its order (core
   `DesktopEditor/doctrenderer/editors.cpp`): `native.js`,
@@ -343,6 +343,10 @@ a server, `server/layout/worker.js` runs the same sdkjs in **QuickJS-ng
 - **`layout-host.wasm`** (`server/layout/host`): quickjs-ng with
   `compileScript`/`runBytecode`, so the worker keeps sdkjs as QuickJS
   bytecode (without the functions' source text) and does not parse it again.
+  The bytecode belongs to the engine that wrote it: quickjs-ng 0.19.0 writes
+  version 30 and refuses 0.18.0's 29. filex keeps it by `engine.zip`'s
+  SHA-256, so an update writes its own; give `office-convert -bytecode` a new
+  directory after changing `layout-host.wasm`.
 
 ### Measured
 
