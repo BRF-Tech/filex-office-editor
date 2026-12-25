@@ -9,6 +9,11 @@ update.
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-25
+
+For filex 0.57.0 or later, as 0.5.4, asking for the same permissions:
+ONLYOFFICE Docs 10.0.0 and x2t `v10.0.0.169+1` as in 0.5.4.
+
 ### Fixed
 
 - **A presentation that never opened.** Now and then a presentation stayed
