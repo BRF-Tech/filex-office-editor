@@ -388,7 +388,7 @@ Server image's x2t + doctrenderer (allfontsgen run as on its first start).
   600-1,075 MB, and grew on a warm worker (report.xlsx three times: 612,
   832, 1,440 MB) - F3 starts a new worker after a number of jobs.
 - **quickjs-ng 0.19.0 against 0.18.0** (2026-12-25, a GitHub-hosted runner,
-  21 documents: docx, xlsx, pptx, odt and ods in Turkish, Korean, Chinese
+  19 documents: docx, xlsx, pptx, odt and ods in Turkish, Korean, Chinese
   and Japanese, Arabic and Hebrew): every PNG and HTML the same bytes, every
   PDF the same but for its creation time. The layout takes 1-2 % longer, a
   worker starts in 1.25 s (1.21 s) on its bytecode, the memory is the same.
