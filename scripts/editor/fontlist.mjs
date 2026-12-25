@@ -16,8 +16,9 @@
 //     names. A name nobody has goes to the nearest font by PANOSE and
 //     coverage, and a Korean font is near many Chinese and Japanese ones. The
 //     Korean fonts get a PANOSE family no request is near and no average
-//     width, and the names they stand in for (rules.mjs KOREAN_FONTS) beside
-//     their own: an exact name wins at once.
+//     width, so only their names find them; and the Korean fonts documents
+//     name (rules.mjs KOREAN_FONTS) are added to the names of the bundled
+//     font that takes their place: an exact name wins at once.
 
 const ASSIGN = {
   infos: /window\["__fonts_infos"\]\s*=\s*(\[[\s\S]*?\]);/,
@@ -136,31 +137,29 @@ function mergeRanges(own, all, blocks, font) {
 }
 
 /**
- * koreanFontList(all, own, { fonts, blocks }) → { text, changes }: `all`, the
- * list allfontsgen wrote with the Korean fonts, made to use them for Korean
- * alone. `own` is the list it wrote without them. `fonts` maps each Korean
- * font to the names it stands in for; the first draws `blocks` wherever the
- * text's own font cannot.
+ * koreanFontList(all, own, { hangul, names, blocks }) → { text, changes }:
+ * `all`, the list allfontsgen wrote with the Korean fonts, made to use them
+ * for Korean alone. `own` is the list it wrote without them. `hangul` is the
+ * font that draws `blocks` wherever the text's own font cannot; `names` maps
+ * a font of the list to the names it stands in for.
  */
-export function koreanFontList(all, own, { fonts, blocks }) {
-  const names = fontNames(all);
-  const korean = Object.keys(fonts);
-  const added = names.filter((n) => !fontNames(own).includes(n));
-  if (JSON.stringify([...added].sort()) !== JSON.stringify([...korean].sort())) {
-    throw new Error(`AllFonts.js: the Korean fonts are ${added.join(', ') || 'missing'}, the rules say ${korean.join(', ')}`);
-  }
+export function koreanFontList(all, own, { hangul, names, blocks }) {
+  const fonts = fontNames(all);
+  const korean = fonts.filter((n) => !fontNames(own).includes(n));
+  if (!korean.includes(hangul)) throw new Error(`AllFonts.js: ${hangul} is not one of the Korean fonts (${korean.join(', ') || 'none'})`);
+  for (const n of Object.keys(names)) if (!fonts.includes(n)) throw new Error(`AllFonts.js: ${n}, which stands in for Korean fonts, is not in the bundle`);
 
-  const ranges = mergeRanges(fontRanges(own), fontRanges(all), blocks, korean[0]);
-  if (!ranges.some((r) => r[2] === korean[0])) throw new Error(`AllFonts.js: ${korean[0]} draws no Hangul`);
-  const flat = ranges.flatMap(([s, e, n]) => [s, e, names.indexOf(n)]);
+  const ranges = mergeRanges(fontRanges(own), fontRanges(all), blocks, hangul);
+  if (!ranges.some((r) => r[2] === hangul)) throw new Error(`AllFonts.js: ${hangul} draws no Hangul`);
+  const flat = ranges.flatMap(([s, e, n]) => [s, e, fonts.indexOf(n)]);
 
   const records = fontRecords(all);
   const known = new Set(records.flatMap((r) => [r.name, ...r.names]));
   for (const r of records) {
-    const stands = fonts[r.name];
-    if (!stands) continue;
+    const stands = names[r.name] ?? [];
     for (const n of stands) if (known.has(n)) throw new Error(`AllFonts.js: ${n} is in the bundle itself, ${r.name} cannot stand in for it`);
     r.names = [...r.names, ...stands];
+    if (!korean.includes(r.name)) continue;
     r.body.writeUInt8(NEAR_NOTHING, 5 * 4);
     r.body.writeInt16LE(0, AVG_WIDTH_AT);
   }
@@ -168,5 +167,5 @@ export function koreanFontList(all, own, { fonts, blocks }) {
   let text = all;
   text = text.replace(ASSIGN.ranges, () => `window["__fonts_ranges"] = [\n${flat.join(',')}];`);
   text = text.replace(ASSIGN.selection, () => `window["g_fonts_selection_bin"] = "${selectionOf(records)}";`);
-  return { text, changes: [`${korean.join(' and ')} used for Korean alone: the Hangul no other font of the text has, and the Korean fonts a document names (scripts/editor/fontlist.mjs)`] };
+  return { text, changes: [`${korean.join(' and ')} used for Korean alone, and the Korean fonts a document names found (scripts/editor/fontlist.mjs)`] };
 }

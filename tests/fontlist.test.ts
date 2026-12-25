@@ -35,7 +35,7 @@ const all = list(
   [['Arial', []], ['Droid', []], ['Gothic', ['고딕']], ['Myeongjo', []]],
   [[0x20, 0x7e, 'Arial'], [0x3001, 0x3130, 'Droid'], [0x3131, 0x318e, 'Gothic'], [0x3190, 0x3200, 'Droid'], [0x4e00, 0x5000, 'Gothic'], [0x5001, 0x9fff, 'Droid'], [0xac00, 0xd7a3, 'Gothic']],
 );
-const rules = { fonts: { Gothic: ['Malgun', '맑은 고딕'], Myeongjo: ['Batang'] }, blocks: [[0x3131, 0x318e], [0xac00, 0xd7a3]] };
+const rules = { hangul: 'Gothic', names: { Arial: ['Malgun', '맑은 고딕'], Myeongjo: ['Batang'] }, blocks: [[0x3131, 0x318e], [0xac00, 0xd7a3]] };
 
 describe('the Korean fonts in the font list', () => {
   it('draw Hangul, and leave every other character to the font that had it', () => {
@@ -49,10 +49,10 @@ describe('the Korean fonts in the font list', () => {
     ]);
   });
 
-  it('answer to the Korean names, and are near no other font', () => {
+  it('are found by their names alone, and the Korean names a document gives are known', () => {
     const before = fontRecords(all);
     const after = fontRecords(koreanFontList(all, own, rules).text);
-    expect(after.map((r) => [r.name, r.names])).toEqual([['Arial', []], ['Droid', []], ['Gothic', ['고딕', 'Malgun', '맑은 고딕']], ['Myeongjo', ['Batang']]]);
+    expect(after.map((r) => [r.name, r.names])).toEqual([['Arial', ['Malgun', '맑은 고딕']], ['Droid', []], ['Gothic', ['고딕']], ['Myeongjo', ['Batang']]]);
     expect(after.map((r) => r.body[20])).toEqual([2, 2, 127, 127]);
     expect(after.map((r) => r.body.readInt16LE(62))).toEqual([0x0707, 0x0707, 0, 0]);
     expect(after[0].body.equals(before[0].body)).toBe(true);
@@ -60,16 +60,32 @@ describe('the Korean fonts in the font list', () => {
   });
 
   it('stops where the image has other Korean fonts, or the name itself', () => {
-    expect(() => koreanFontList(own, own, rules)).toThrow('missing');
-    expect(() => koreanFontList(all, own, { ...rules, fonts: { Gothic: ['Arial'], Myeongjo: [] } })).toThrow('in the bundle itself');
+    expect(() => koreanFontList(own, own, rules)).toThrow('not one of the Korean fonts');
+    expect(() => koreanFontList(all, own, { ...rules, names: { Myeongjo: ['Arial'] } })).toThrow('in the bundle itself');
+    expect(() => koreanFontList(all, own, { ...rules, names: { Lost: ['Batang'] } })).toThrow('not in the bundle');
   });
 
   it('are the ones the rules pin, and no name is given twice', () => {
     for (const f of Object.keys(KOREAN_FILES)) {
       expect(FONT_EXCLUDE).not.toContain(f);
-      expect(Object.keys(KOREAN_FONTS.fonts)).toContain(f.replace(/^nanum\/(.*?)(Bold)?\.ttf$/, '$1'));
     }
-    const names = Object.values(KOREAN_FONTS.fonts).flat();
+    expect(Object.keys(KOREAN_FILES)).toContain(`nanum/${KOREAN_FONTS.hangul}.ttf`);
+    const names = Object.values(KOREAN_FONTS.names).flat();
     expect(new Set(names).size).toBe(names.length);
+  });
+
+  // sdkjs map.js GetFaceNamePenalty_private: a font is also found by a name
+  // that contains the one asked for, or is contained in it.
+  it('share no name with a font that is not Korean, whole or in part', () => {
+    const others = [
+      'Noto Sans', 'Noto Serif', 'Noto Sans CJK', 'Noto Serif CJK', 'Noto Sans CJK JP', 'Noto Sans CJK SC', 'Noto Sans JP', 'Noto Sans SC', 'Noto Sans Mono',
+      'Arial', 'Arial Unicode MS', 'Helvetica', 'Helvetica Neue', 'Times', 'Times New Roman', 'Courier New', 'Calibri', 'Cambria', 'Candara', 'Consolas', 'Constantia', 'Corbel',
+      'Aptos', 'Segoe UI', 'Tahoma', 'Verdana', 'Georgia', 'Garamond', 'Century Gothic', 'Franklin Gothic', 'Gill Sans', 'Trebuchet MS', 'Open Sans', 'Roboto', 'Lato', 'Apple Chancery',
+      'MS Gothic', 'MS PGothic', 'MS UI Gothic', 'MS Mincho', 'Yu Gothic', 'Yu Mincho', 'Meiryo', 'Hiragino Sans', 'Source Han Sans', 'Source Han Serif',
+      'SimSun', 'NSimSun', 'SimHei', 'KaiTi', 'FangSong', 'DengXian', 'Microsoft YaHei', 'Microsoft JhengHei', 'PMingLiU', 'MingLiU', 'DFKai-SB', 'PingFang SC', 'Apple LiGothic',
+    ];
+    for (const [font, names] of Object.entries(KOREAN_FONTS.names)) {
+      for (const n of names) for (const o of others) expect(n.includes(o) || o.includes(n), `${font}: "${n}" and "${o}"`).toBe(false);
+    }
   });
 });

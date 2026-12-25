@@ -50,26 +50,44 @@ export const KOREAN_FILES = {
 };
 
 /**
- * What they are used for (fontlist.mjs): the font names they stand in for -
- * Windows' and Office's Korean fonts, Hancom's and a few common ones, by
- * their English and Korean names - and the characters the first one draws
- * for any text whose own font lacks them: Hangul, and nothing else.
+ * What they are used for (fontlist.mjs): `hangul` draws the Hangul of any
+ * text whose own font has none (`blocks`), and nothing else. `names` are the
+ * Korean fonts documents name - Windows' and Office's, Hancom's and a few
+ * common ones, by their English and Korean names - under the bundled font
+ * that takes their place:
+ *   - the sans-serif ones go to Open Sans, not to NanumGothic: NanumGothic
+ *     has no g-breve, s-cedilla or dotted capital I, nor many Central
+ *     European letters, so a Turkish word in Malgun Gothic would be drawn in
+ *     two fonts. Open Sans, which drew that text before too, has them; the
+ *     Hangul comes from NanumGothic. (Without a name here they would go to
+ *     Droid Sans Fallback, whose three syllables would stand out.)
+ *   - the serif ones go to NanumMyeongjo, the only serif Hangul here. Its
+ *     Latin is ASCII: accented letters come from Open Sans.
+ * sdkjs also takes a name that CONTAINS the one asked for (map.js
+ * GetFaceNamePenalty_private): "Noto Sans KR" here would catch every "Noto
+ * Sans". No name may contain, or be contained in, a font that is not Korean
+ * (tests/fontlist.test.ts).
  */
 export const KOREAN_FONTS = {
-  fonts: {
-    NanumGothic: [
+  hangul: 'NanumGothic',
+  names: {
+    'Open Sans': [
       'Malgun Gothic', '맑은 고딕', 'Malgun Gothic Semilight', '맑은 고딕 Semilight',
       'Gulim', '굴림', 'GulimChe', '굴림체', 'New Gulim', '새굴림',
       'Dotum', '돋움', 'DotumChe', '돋움체',
       'HYGothic-Medium', 'HY중고딕', 'HYGothic-Extra', 'HY견고딕',
-      'HCR Dotum', '함초롬돋움', 'NanumBarunGothic', '나눔바른고딕',
-      'Noto Sans KR', 'Noto Sans CJK KR', 'Apple SD Gothic Neo',
+      'HYGraphic-Medium', 'HY그래픽M', 'HYHeadLine-Medium', 'HY헤드라인M',
+      'HYPMokGak-Bold', 'HY목각파임B', 'HYPost-Light', 'HY엽서L', 'HYPost-Medium', 'HY엽서M',
+      'HYShortSamul-Medium', 'HY얕은샘물M',
+      'MoeumT R', '휴먼모음T', 'Headline R', '휴먼둥근헤드라인', 'Magic R', '휴먼매직체',
+      'Expo M', '휴먼엑스포', 'Ami R', '휴먼아미체', 'Pyunji R', '휴먼편지체', 'Yet R', '휴먼옛체',
+      'HCR Dotum', '함초롬돋움', 'NanumBarunGothic', '나눔바른고딕', 'Apple SD Gothic Neo',
     ],
     NanumMyeongjo: [
       'Batang', '바탕', 'BatangChe', '바탕체',
-      'Gungsuh', '궁서', 'GungsuhChe', '궁서체',
+      'Gungsuh', '궁서', 'GungsuhChe', '궁서체', 'HYGungSo-Bold', 'HY궁서B',
       'HYSinMyeongJo-Medium', 'HY신명조', 'HYMyeongJo-Extra', 'HY견명조',
-      'HCR Batang', '함초롬바탕', 'Noto Serif KR', 'Noto Serif CJK KR',
+      'HCR Batang', '함초롬바탕',
     ],
   },
   blocks: [
