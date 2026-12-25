@@ -9,6 +9,10 @@ update.
 
 ## [Unreleased]
 
+### Changed
+
+- acorn 8.19.2 (was 8.15.0).
+
 ## [0.5.5] - 2026-12-25
 
 For filex 0.57.0 or later, as 0.5.4, asking for the same permissions:
