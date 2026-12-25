@@ -8,9 +8,12 @@
 // classifies every file with classify(), and the tests read the same rules.
 
 /**
- * ONLYOFFICE's core-fonts the bundle leaves out (122 MB of 158 MB):
- *   - the four large CJK families and Noto Sans KR - DroidSansFallbackFull,
- *     which stays, covers Chinese, Japanese and Korean as a fallback;
+ * ONLYOFFICE's core-fonts the bundle leaves out (104 MB of 158 MB):
+ *   - the large CJK families - DroidSansFallbackFull, which stays, covers
+ *     Chinese and Japanese as a fallback. It does not cover Korean (3 of the
+ *     11,172 Hangul syllables; until 0.5.4 this said it did, and Korean text
+ *     was blank): two of the Nanum families stay for that (KOREAN_FONTS),
+ *     the other two (NanumBarunGothic, NanumSquare) and Noto Sans KR do not;
  *   - GNU FreeFont and Tibetan Machine Uni, which ship without a license
  *     file and whose scripts other families cover (FreeFont's Latin, Greek
  *     and Cyrillic are in DejaVu, Liberation and Noto).
@@ -19,7 +22,85 @@
  * symbols, and the Microsoft-metric stand-ins (Liberation for Arial, Times
  * New Roman and Courier New; Carlito for Calibri; Caladea for Cambria).
  */
-export const FONT_EXCLUDE = ['arphic-ukai', 'wqy-zenhei', 'takao-gothic', 'nanum', 'noto/Noto_Sans_KR', 'freefont', 'tibetan-machine'];
+export const FONT_EXCLUDE = [
+  'arphic-ukai',
+  'wqy-zenhei',
+  'takao-gothic',
+  'nanum/NanumBarunGothic.ttf',
+  'nanum/NanumBarunGothicBold.ttf',
+  'nanum/NanumMyeongjoBold.ttf',
+  'nanum/NanumSquareB.ttf',
+  'nanum/NanumSquareR.ttf',
+  'noto/Noto_Sans_KR',
+  'freefont',
+  'tibetan-machine',
+];
+
+/**
+ * The Korean fonts (Nanum, NAVER, SIL OFL 1.1), from the image's core-fonts,
+ * by their SHA-256: a build with other bytes stops. NanumMyeongjoBold says
+ * "regular" inside (OS/2 fsSelection 0x40), so allfontsgen takes it for a
+ * second regular and drops one of the two; it is left out, and bold Batang is
+ * NanumMyeongjo with sdkjs's own emboldening.
+ */
+export const KOREAN_FILES = {
+  'nanum/NanumGothic.ttf': '48a28e97b34fc8e5b157657633670cd1b7de126cfc414da65ce9c3d5bc8be733',
+  'nanum/NanumGothicBold.ttf': '454eb3f503f377782a99eb84fc4bb7dde22a0f075d41b47427737f2985053bc9',
+  'nanum/NanumMyeongjo.ttf': 'a21faae83d2d16d11c639f04f25fbe410eda905969ad75eff50d63ca31569f25',
+};
+
+/**
+ * What they are used for (fontlist.mjs): `hangul` draws the Hangul of any
+ * text whose own font has none (`blocks`), and nothing else. `names` are the
+ * Korean fonts documents name - Windows' and Office's, Hancom's and a few
+ * common ones, by their English and Korean names - under the bundled font
+ * that takes their place:
+ *   - the sans-serif ones go to Open Sans, not to NanumGothic: NanumGothic
+ *     has no g-breve, s-cedilla or dotted capital I, nor many Central
+ *     European letters, so a Turkish word in Malgun Gothic would be drawn in
+ *     two fonts. Open Sans, which drew that text before too, has them; the
+ *     Hangul comes from NanumGothic. (Without a name here they would go to
+ *     Droid Sans Fallback, whose three syllables would stand out.)
+ *   - the serif ones go to NanumMyeongjo, the only serif Hangul here. Its
+ *     Latin is ASCII: accented letters come from Open Sans.
+ * sdkjs also takes a name that CONTAINS the one asked for (map.js
+ * GetFaceNamePenalty_private): "Noto Sans KR" here would catch every "Noto
+ * Sans". And it takes a name the one asked for begins with, spaces and case
+ * aside: "Ami R" (Human Ami's English name) would catch "Amiri". No name may
+ * do either to a font that is not Korean (tests/fontlist.test.ts).
+ */
+export const KOREAN_FONTS = {
+  hangul: 'NanumGothic',
+  names: {
+    'Open Sans': [
+      'Malgun Gothic', '맑은 고딕', 'Malgun Gothic Semilight', '맑은 고딕 Semilight',
+      'Gulim', '굴림', 'GulimChe', '굴림체', 'New Gulim', '새굴림',
+      'Dotum', '돋움', 'DotumChe', '돋움체',
+      'HYGothic-Medium', 'HY중고딕', 'HYGothic-Extra', 'HY견고딕',
+      'HYGraphic-Medium', 'HY그래픽M', 'HYHeadLine-Medium', 'HY헤드라인M',
+      'HYPMokGak-Bold', 'HY목각파임B', 'HYPost-Light', 'HY엽서L', 'HYPost-Medium', 'HY엽서M',
+      'HYShortSamul-Medium', 'HY얕은샘물M',
+      '휴먼모음T', '휴먼둥근헤드라인', '휴먼매직체', '휴먼엑스포', '휴먼아미체', '휴먼편지체', '휴먼옛체',
+      'HCR Dotum', '함초롬돋움', 'NanumBarunGothic', '나눔바른고딕', 'Apple SD Gothic Neo',
+    ],
+    NanumMyeongjo: [
+      'Batang', '바탕', 'BatangChe', '바탕체',
+      'Gungsuh', '궁서', 'GungsuhChe', '궁서체', 'HYGungSo-Bold', 'HY궁서B',
+      'HYSinMyeongJo-Medium', 'HY신명조', 'HYMyeongJo-Extra', 'HY견명조',
+      'HCR Batang', '함초롬바탕',
+    ],
+  },
+  blocks: [
+    [0x1100, 0x11ff], // Jamo
+    [0x3131, 0x318e], // compatibility Jamo
+    [0x3200, 0x321e], // parenthesised Hangul
+    [0x3260, 0x327e], // circled Hangul
+    [0xa960, 0xa97f], // Jamo extended A
+    [0xac00, 0xd7a3], // syllables
+    [0xd7b0, 0xd7ff], // Jamo extended B
+    [0xffa0, 0xffdc], // halfwidth Jamo
+  ],
+};
 
 /** The editors the app opens; the others (PDF, Visio) are left out. */
 export const EDITORS = ['documenteditor', 'spreadsheeteditor', 'presentationeditor'];
@@ -47,7 +128,7 @@ export const APPS = ['main', 'mobile'];
  * is part of the build's input, not the clock, so two builds agree: change
  * it together with html.mjs, storage.js or the rules below.
  */
-export const CHANGES_DATED = '2026-11-08';
+export const CHANGES_DATED = '2026-12-25';
 
 /**
  * Rules, first match wins. `drop` leaves a file out (`why` is counted in the
@@ -211,8 +292,9 @@ export const LIMITS = {
 // 0.4.0 raised it from 100 MB and 2000 files: the spelling dictionaries of
 // filex's own interface languages travel in the bundle (about 18 MB zipped,
 // tr_TR alone 14 MB) and the macro editor is kept, so the editor part is
-// 114.7 MB in 2786 files. Every other language is an extra the administrator
-// adds from the release (ui.extras). The whole ui.zip is then about 120 MiB
+// 114.7 MB in 2786 files (113.9 MB in 2799 with 10.0 and the Korean fonts).
+// Every other language is an extra the administrator adds from the release
+// (ui.extras). The whole ui.zip is then about 120 MiB
 // of filex's default 128 MiB (LIMITS.zipBytes, apps.max_ui_mb): what grows
 // next goes to the extras, not the bundle.
 export const BUDGET = { zipBytes: 120 * 1000 * 1000, files: 3000 };

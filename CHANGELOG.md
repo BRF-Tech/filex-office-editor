@@ -9,6 +9,18 @@ update.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Korean text is drawn.** Korean documents, workbooks and presentations
+  opened blank in the editor, and their PDFs, prints and thumbnails were
+  blank too: the app had no font with the Korean syllables. It now carries
+  NanumGothic (regular and bold) and NanumMyeongjo (SIL Open Font License),
+  and draws Korean with them wherever a document's own font cannot. Documents
+  that ask for Malgun Gothic, Gulim, Dotum, Batang, Gungsuh and other common
+  Korean fonts, by their English or Korean names, get the nearest the app
+  has. Text that names no Korean font, in any other language, keeps the font
+  it had, Chinese and Japanese included.
+
 ### Changed
 
 - playwright-core 1.66.0 (was 1.65.2).
