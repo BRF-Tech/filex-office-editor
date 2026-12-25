@@ -390,7 +390,7 @@ Server image's x2t + doctrenderer (allfontsgen run as on its first start).
 - **quickjs-ng 0.19.0 against 0.18.0** (2026-12-25, a GitHub-hosted runner,
   19 documents: docx, xlsx, pptx, odt and ods in Turkish, Korean, Chinese
   and Japanese, Arabic and Hebrew): every PNG and HTML the same bytes, every
-  PDF the same but for its creation time. The layout takes 1-2 % longer, a
+  PDF the same size, text and pixels. The layout takes 1-2 % longer, a
   worker starts in 1.25 s (1.21 s) on its bytecode, the memory is the same.
 - The Document Server's own x2t + doctrenderer: about 1 s for these
   documents (0.85-1.3 s), 3.4-9.8 s for its own samples to PDF, 7 s for a
