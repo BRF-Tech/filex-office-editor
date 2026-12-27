@@ -11,11 +11,11 @@
 
 import type { FilexApp } from '@brftech/filex-app-ui';
 
-import type { CoEditCursor, CoEditDropped, CoEditHello } from '../coedit';
+import type { CoEditCursor, CoEditDropped, CoEditHello, CoEditJoinExtra } from '../coedit';
 
 /** What the app page needs of filex to edit together; tests hand it a stand-in. */
 export interface CoEditApi {
-  join(index?: number): Promise<CoEditHello>;
+  join(index?: number, extra?: CoEditJoinExtra): Promise<CoEditHello>;
   subscribe(from: number): Promise<void>;
   append(kind: 'changes' | 'lock' | 'release', body: unknown): Promise<{ seq: number }>;
   lease(op: 'acquire' | 'release', changesSeen: number): Promise<boolean>;
@@ -28,6 +28,16 @@ export interface CoEditApi {
   onEntry(h: (e: unknown) => void): () => void;
   onCursor(h: (c: CoEditCursor) => void): () => void;
   onDropped(h: (d: CoEditDropped) => void): () => void;
+  /**
+   * What filex keeps in this browser of changes the session does not hold:
+   * `flush` answers once everything appended so far is kept, `drop` throws
+   * away what this page's lost membership left. An older filex refuses both.
+   */
+  unsent(op: 'flush' | 'drop'): Promise<void>;
+  /** filex reaches the session (true), or lost the connection to it. */
+  onLine(h: (up: boolean) => void): () => void;
+  /** The folder's key is about to change: save until then (Unix ms). */
+  onRekey(h: (untilMs: number) => void): () => void;
 }
 
 type RawRequest = (method: never, params?: unknown, transfer?: Transferable[]) => Promise<unknown>;
@@ -39,7 +49,7 @@ export function coeditApi(fx: FilexApp): CoEditApi {
   const on = fx.on.bind(fx) as unknown as RawOn;
   const call = <T>(method: string, params?: unknown, transfer?: Transferable[]) => request(method as never, params, transfer) as Promise<T>;
   return {
-    join: (index = 0) => call<CoEditHello>('coedit.join', { index }),
+    join: (index = 0, extra = {}) => call<CoEditHello>('coedit.join', { index, ...extra }),
     subscribe: async (from) => {
       await call('coedit.subscribe', { from });
     },
@@ -66,6 +76,15 @@ export function coeditApi(fx: FilexApp): CoEditApi {
     onEntry: (h) => on('coedit.entry' as never, h),
     onCursor: (h) => on('coedit.cursor' as never, (d) => h(d as CoEditCursor)),
     onDropped: (h) => on('coedit.dropped' as never, (d) => h((d ?? {}) as CoEditDropped)),
+    unsent: async (op) => {
+      await call('coedit.unsent', { op });
+    },
+    onLine: (h) => on('coedit.line' as never, (d) => h((d as { up?: unknown } | null)?.up === true)),
+    onRekey: (h) =>
+      on('coedit.rekey' as never, (d) => {
+        const until = (d as { untilMs?: unknown } | null)?.untilMs;
+        h(typeof until === 'number' ? until : 0);
+      }),
   };
 }
 

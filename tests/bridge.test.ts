@@ -334,6 +334,7 @@ describe('opening', () => {
     expect(b.changeCount).toBe(1);
     expect(b.dirty).toBe(true);
     // Its own changes after the auth are the answer to its save, as before.
+    b.fromEditor({ type: 'saveChanges', changes: JSON.stringify(['typed']), startSaveChanges: true, endSaveChanges: true, isCoAuthoring: true, isExcel: false, deleteIndex: null, excelAdditionalInfo: null, releaseLocks: true });
     b.onEntry({ seq: 3, at: 3000, client: 'c2', kind: 'changes', body: { ...body, changes: ['typed'] } });
     expect(sent.at(-1)).toMatchObject({ type: 'unSaveLock', syncChangesIndex: 2 });
     expect(leases).toEqual(['release']);

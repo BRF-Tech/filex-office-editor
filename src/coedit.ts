@@ -66,6 +66,16 @@ export interface CoEditCursor {
 export interface CoEditDropped {
   from: number;
   reason?: 'gone' | 'broken' | string;
+  /** Why, where filex says it: `rekeyed`, `revoked`, `signed_out`, `timeout`... */
+  why?: string;
+}
+
+/** What `coedit.join` is asked besides the file (a filex that does not know one of them passes over it). */
+export interface CoEditJoinExtra {
+  /** This editor goes on from the membership it had: it sends its unsent changes itself. */
+  resume?: boolean;
+  /** Not in while another program has the file open (`coedit_locked`). */
+  lock?: boolean;
 }
 
 /** The base document's name among the session's blobs. */

@@ -233,6 +233,10 @@ function begin(): void {
     },
     onLease: (granted) => b.onLease(granted),
     onCursor: (client, body) => b.onCursor(client, body),
+    onRefused: (what, code) => b.onRefused(what, code),
+    onAway: () => b.onAway(),
+    onBack: (client) => b.onBack(client),
+    keep: () => b.keep(),
     start: () => b.start(),
   });
   phase('bridge');
@@ -460,6 +464,15 @@ function onPortMessage(ev: MessageEvent): void {
       return;
     case 'co-media-stored':
       if (session instanceof RelaySession) session.mediaStored(String(m.name), m.ok === true);
+      return;
+    case 'co-away':
+      if (session instanceof RelaySession) session.away();
+      return;
+    case 'co-back':
+      if (session instanceof RelaySession) session.back(String(m.client));
+      return;
+    case 'co-keep':
+      if (session instanceof RelaySession) session.keep();
       return;
     case 'co-refused':
       if (session instanceof RelaySession) session.refused(String(m.kind), String(m.code));

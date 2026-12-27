@@ -306,6 +306,19 @@ export class LockTable {
     return this.snapshot();
   }
 
+  /**
+   * The table as it would be with requests of `userId` that the log does not
+   * hold yet (no connection). The table itself stays what the log says.
+   */
+  preview(userId: string, asked: { blocks: LockBlock[]; at: number }[]): Record<string, Lock> {
+    const kept = [...this.table];
+    for (const a of asked) this.request(userId, a.blocks, a.at);
+    const out = this.snapshot();
+    this.table.clear();
+    for (const [key, lock] of kept) this.table.set(key, lock);
+    return out;
+  }
+
   private check(wanted: Map<string, Lock>, blocks: LockBlock[], userId: string): boolean {
     switch (this.editorType) {
       case EDITOR_TYPE.document:

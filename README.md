@@ -295,12 +295,26 @@ on the editor page, `src/coedit.ts` for what both derive from the log):
   would refuse it. filex does not let a watcher start a session (its
   starter chooses the base): with nobody editing, the document opens as it
   is.
-- **A lost connection** loses nothing: filex keeps every change in the
-  browser until its relay placed it (sealed with the folder key in an
-  encrypted folder) and sends it again; the editor waits meanwhile.
-- **When filex drops this member** (its page was unreachable a while,
-  `coedit.dropped` `gone`), the editor opens again in the session, a new
-  member with everybody's changes, and the person is told. **When an entry
+- **A lost connection.** The editor stays open and the person goes on
+  typing; the app says that what they type is not shared yet. filex drops a
+  member whose page was unreachable for 45 s (`coedit.dropped` `gone`): the
+  app joins again (`resume`), reads what the others wrote, and only then
+  sends what waited - so a change that was placed and only its answer was
+  lost is recognised in the log, not sent a second time. The bridge owns the
+  repeat: ONLYOFFICE sends a batch again by itself after a minute without an
+  answer (`reSave`), which put the same letters into the document twice. If
+  others wrote while a sent batch was still on its way, the batch goes on top
+  and the document is opened again from the log at a quiet moment.
+  Closing without a connection hands the unsent changes to filex, which keeps
+  them in this browser (sealed in an encrypted folder) and offers them at the
+  next opening (needs filex 0.76). What a crashed or killed tab had typed
+  without a connection is lost: until the editor could send it, it is only in
+  the editor.
+- **A new folder key, a permission taken back** (filex 0.76). Before a
+  folder's key changes, the app saves; then the session ends, filex asks for
+  the new password and the editor goes on in the new session. A person who
+  may no longer change the file is told so, and the editor stops.
+- **When an entry
   does not check out** (`broken`), editing together stops for this person:
   the session is left and the document opens again alone, as it was last
   saved, and they are told.

@@ -289,15 +289,25 @@ describe('the log, on its way to the editor page', () => {
     expect(frame).toEqual([]);
   });
 
-  it("filex drops the member: told once, and nothing more goes to the editor page", async () => {
-    const { fx, frame, dropped, attach } = setup();
+  it('filex drops the member: it joins again, and the log goes on after the last entry it had', async () => {
+    const { fx, t, frame, dropped, attach } = setup();
     await attach();
-    fx.drop({ from: 3, reason: 'gone' });
-    fx.drop({ from: 3, reason: 'gone' });
     fx.give(join(1, 1));
     await settle();
-    expect(dropped).toEqual([{ from: 3, reason: 'gone' }]);
-    expect(frame).toEqual([]);
+    fx.joins.push(new Refusal('failed', 'failed'), { ...hello(5, false), head: 7 });
+    frame.length = 0;
+    fx.drop({ from: 1, reason: 'gone' });
+    expect(t.away).toBe(true);
+    await settle();
+    expect(dropped).toEqual([]);
+    expect(frame.map((f) => f.m)).toEqual([{ t: 'co-away' }, { t: 'co-back', client: 'c5' }]);
+    expect(fx.calls.slice(-3)).toEqual(['join', 'join', 'subscribe 1']);
+    expect(t.away).toBe(false);
+    // An entry handed over twice is one.
+    fx.give(join(1, 1));
+    fx.give(join(2, 5));
+    await settle();
+    expect(frame.slice(2).map((f) => (f.m as { entry: { seq: number } }).entry.seq)).toEqual([2]);
   });
 });
 

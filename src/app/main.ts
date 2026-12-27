@@ -48,7 +48,7 @@
 
 import { connect, FilexError, type FilexApp } from '@brftech/filex-app-ui';
 
-import type { CoEditDropped } from '../coedit';
+import type { CoEditDropped, CoEditHello } from '../coedit';
 
 import { exportFormat, exportName } from '../formats';
 import {
@@ -69,7 +69,7 @@ import { legalParts } from './about';
 import { coeditApi } from './coedit-client';
 import { openOptions, saveExtra, saveOptions, saveTarget, wantsPassword, withLcid, type OpenedDocument } from './document';
 import { STRINGS, type LegalFacts, type Strings } from './strings';
-import { Together, joinSession } from './together';
+import { Together, joinSession, type Lost } from './together';
 import { X2tClient, X2tFailure, X2tRefusal, type Converted } from './x2t-client';
 import { CANVAS } from '../kinds';
 import { csvToUtf8, dialectOf, sniffCsv } from '../csv';
@@ -85,6 +85,10 @@ const AUTOSAVE_MS = 10 * 60 * 1000;
 const SETTLE_MS = 3000;
 /** The editor's settings are kept this long after its last write (a burst of writes is one write to filex). */
 const KEEP_SETTINGS_MS = 2000;
+/** How long a save waits for a lost session to come back before it says so. */
+const AWAY_SAVE_MS = 15_000;
+/** The person is told of a lost connection once it has lasted this long. */
+const OFFLINE_SAY_MS = 5000;
 /** filex's answer when it has no such method (an older filex) or no handler for it here. */
 const NOT_OFFERED = new Set(['unknown_method', 'unavailable', 'not_granted']);
 
@@ -93,7 +97,12 @@ const BASE = new URL('.', document.baseURI).href;
 /** What api.js's DocsAPI.DocEditor gives back: the app uses only its end. */
 interface DocEditor {
   destroyEditor?: () => void;
+  /** Editing ends, the document stays on screen, with this message. */
+  denyEditingRights?: (message: string) => void;
 }
+
+/** The save has to wait for the connection. */
+class NoConnection extends Error {}
 
 interface DocsApiWindow {
   DocsAPI?: { DocEditor: new (placeholder: string, config: Record<string, unknown>) => DocEditor };
@@ -396,6 +405,12 @@ class OfficeApp {
   grants = { download: false, print: false };
   /** The session the editor edits together in (filex 0.56), or null: alone. */
   together: Together | null = null;
+  /** filex cannot reach the session now (coedit.line; an older filex does not say). */
+  offline = false;
+  /** Editing ended although the document stays on screen (accessTaken, lockedElsewhere...). */
+  private ended: { words: string; unsaved: boolean } | null = null;
+  /** filex asks for the save because the person closes the document. */
+  private closing = false;
   /** The document as it was opened: its kind, a csv's dialect, a password (document.ts). */
   doc: OpenedDocument;
   /** filex said where the first save beside the file went (its name), once. */
@@ -429,14 +444,67 @@ class OfficeApp {
 
   /** A save can be made: the file can be written and the editor (not the phone app, which reads) holds it. */
   private get editing(): boolean {
-    return this.canEdit && this.view === 'editor';
+    return this.canEdit && this.view === 'editor' && !this.ended;
   }
 
+  /** The file is not this page's to write any more, or not now (`words`: why). */
+  endEditing(words: string, unsaved = false): void {
+    this.ended = { words, unsaved };
+    this.updateDirty();
+  }
+
+  /** The document is being opened again: whether it can be edited is asked again. */
+  mayEdit(): void {
+    this.ended = null;
+  }
+
+  /** The document is shown for reading only although the person may write the file. */
+  get readingOnly(): boolean {
+    return this.ended !== null;
+  }
+
+  /** The editor holds changes the log does not have, or the log changes no save has. */
+  get unsaved(): boolean {
+    return this.editorDirty || this.frameDirty;
+  }
+
+  /** Nothing of the person's is only in the editor, and no save is running. */
+  get quiet(): boolean {
+    return !this.editorDirty && !this.saving && !this.together?.away;
+  }
+
+  /** The person closes the document; filex asks for a save first (AppFrame confirmClose). */
+  closingSave(): void {
+    this.closing = true;
+  }
+
+  /** Wait a little until the editor handed over what it holds; false: it still holds something. */
+  async calm(): Promise<boolean> {
+    await this.settle();
+    return !this.editorDirty;
+  }
+
+  /**
+   * The folder's key is about to change (filex's `coedit.rekey`): what is
+   * unsaved is saved until then, by the member who writes the versions.
+   */
+  async beforeRekey(untilMs: number): Promise<void> {
+    const end = Math.min(untilMs || Infinity, Date.now() + 60_000);
+    while (Date.now() < end && this.editing) {
+      const t = this.together;
+      if (!t || !t.active || t.away) return;
+      await this.settle();
+      if (t.unsaved && t.saver) await this.save().catch(() => {});
+      if (!t.unsaved && !this.editorDirty) return;
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+  }
   /** The editor's frame was replaced by one showing `view`: what the old one had in hand is gone with it. */
   frameReplaced(view: View): void {
     this.view = view;
     this.frameDirty = false;
     this.editorDirty = false;
+    this.ended = null;
     for (const w of this.settleWaiters.splice(0)) w();
     this.updateDirty();
   }
@@ -538,7 +606,7 @@ class OfficeApp {
   updateDirty(): void {
     const t = this.together;
     const logged = t ? this.frameDirty && t.lastWriter : this.frameDirty;
-    const dirty = this.editing && (this.editorDirty || logged);
+    const dirty = this.ended ? this.ended.unsaved : this.editing && (this.editorDirty || logged);
     if (dirty === this.shownDirty) return;
     this.shownDirty = dirty;
     this.fx.dirty(dirty);
@@ -558,11 +626,19 @@ class OfficeApp {
 
   /** Write the document as the editor holds it now, as a new version of the file. One at a time. */
   save(): Promise<void> {
+    if (this.ended?.unsaved) {
+      this.fx.toast(this.ended.words, 'error');
+      return Promise.reject(new Error('editing ended'));
+    }
     if (!this.editing) return Promise.resolve();
     if (this.saving) return this.saving;
     const run = (async () => {
       let through = 0;
+      const closing = this.closing;
+      this.closing = false;
       try {
+        if (closing && (await this.keptForLater())) return;
+        if (this.together?.away && !(await this.together.inSession(AWAY_SAVE_MS))) throw new NoConnection();
         await this.settle();
         const snap = await this.link.snapshot();
         if (snap.error || typeof snap.bin !== 'string') throw new Error(snap.error ?? 'no document');
@@ -595,6 +671,11 @@ class OfficeApp {
         this.link.send({ t: 'saved', ok: true, through });
       } catch (e) {
         this.link.send({ t: 'saved', ok: false, through: 0 });
+        if (closing && (await this.keptForLater())) return;
+        if (e instanceof NoConnection || this.offline) {
+          this.fx.toast(this.t.saveWaits, 'warning');
+          throw e;
+        }
         // A refusal filex said the reason of, in words a person can act on.
         const refused = saveRefusal(e);
         this.fx.toast(refused ? this.t.saveRefused[refused] : this.t.saveFailed(reason(e, this.t)), 'error');
@@ -605,6 +686,43 @@ class OfficeApp {
       this.saving = null;
     });
     return this.saving;
+  }
+
+  /**
+   * The person closes the document and filex cannot reach the session: the
+   * editor hands over what it holds, and filex keeps it in this browser for
+   * the next opening. false: it was not needed, or could not be kept.
+   */
+  private async keptForLater(): Promise<boolean> {
+    const t = this.together;
+    if (!t?.active || t.away || !this.offline) return false;
+    try {
+      await t.keepUnsent(() => this.settle());
+    } catch {
+      return false;
+    }
+    if (this.editorDirty) return false;
+    this.fx.toast(this.t.keptForLater, 'warning');
+    return true;
+  }
+
+  /**
+   * The document as the editor holds it, where nobody's save is lost: over
+   * the file as this page last knew it, or - it was changed - as a conflict
+   * copy beside it. For a session that ended with changes only this page has.
+   */
+  async rescue(): Promise<void> {
+    await this.settle();
+    const snap = await this.link.snapshot();
+    if (snap.error || typeof snap.bin !== 'string') throw new Error(snap.error ?? 'no document');
+    const target = saveTarget(this.doc.kind);
+    const out = await this.x2t.convert('bin', target.ext, snap.bin, snap.media ?? [], saveOptions(this.doc));
+    const extra = saveExtra(this.doc, new Uint8Array(out.bytes));
+    const answer = (await saveWith(this.fx, out.bytes, target.mime, { ...extra, conflict: 'copy' })) as { conflict?: unknown } | null | undefined;
+    if (typeof answer?.conflict === 'string') {
+      this.conflictName = answer.conflict;
+      this.fx.toast(this.t.savedConflict(answer.conflict), 'warning');
+    }
   }
 
   /** Write what "Download as" or Print asked for, and hand it to filex. */
@@ -784,12 +902,45 @@ async function main(): Promise<void> {
   const api = coeditApi(fx);
   /** filex dropped this member (together.ts onDropped): set below, once the editor can be reopened. */
   let onDropped: (d: CoEditDropped) => void = () => {};
+  let onLost: (l: Lost) => void = () => {};
+  let onRebuild: () => void = () => {};
+  const joinExtra = canEdit ? { lock: true } : undefined;
+
+  // A short cut is nobody's news; a longer one is said once, and its end.
+  let offlineTimer: ReturnType<typeof setTimeout> | null = null;
+  let saidOffline = false;
+  const sayOffline = (): void => {
+    if (offlineTimer || saidOffline || !app.together) return;
+    offlineTimer = setTimeout(() => {
+      offlineTimer = null;
+      if (!app.together?.active || app.readingOnly) return;
+      saidOffline = true;
+      fx.toast(t.offline, 'warning');
+    }, OFFLINE_SAY_MS);
+  };
+  const sayBack = (): void => {
+    if (offlineTimer) clearTimeout(offlineTimer);
+    offlineTimer = null;
+    if (saidOffline && app.together?.active) fx.toast(t.backOnline, 'info');
+    saidOffline = false;
+  };
+  api.onLine((up) => {
+    app.offline = !up;
+    if (!up) sayOffline();
+    else if (!app.together?.away) sayBack();
+  });
+  api.onRekey((until) => void app.beforeRekey(until));
 
   /** Join the document's session; null: the editor runs alone (filex offers none here, or it failed - then said). */
-  const joinTogether = async (): Promise<Together | null> => {
+  const joinTogether = async (joined?: CoEditHello): Promise<Together | null> => {
     if (!canTogether) return null;
-    const r = await joinSession(api);
+    const r = joined ? { ok: true as const, hello: { ...joined, created: joined.created === true } } : await joinSession(api, undefined, joinExtra);
     if (!r.ok) {
+      if (r.message === 'coedit_locked') {
+        fx.toast(t.lockedElsewhere, 'warning');
+        app.endEditing(t.lockedElsewhere);
+        return null;
+      }
       if (!r.expected) fx.toast(t.aloneNow(r.message || r.code), 'info');
       return null;
     }
@@ -800,6 +951,21 @@ async function main(): Promise<void> {
       notice: (what, detail) => console.warn('[office-editor] session', what, detail ?? ''),
       onChange: () => app.updateDirty(),
       onDropped: (d) => onDropped(d),
+      onAway: () => {
+        app.updateDirty();
+        sayOffline();
+      },
+      onWaiting: (word) => {
+        if (word === 'coedit_locked') fx.toast(t.lockedWaiting, 'warning');
+        else if (word === 'unauthenticated' || word === 'unauthorized') fx.toast(t.signedOut, 'warning');
+      },
+      onBack: () => {
+        app.updateDirty();
+        sayBack();
+      },
+      onLost: (l) => onLost(l),
+      onRebuild: () => onRebuild(),
+      joinExtra,
       onRefused: (_kind, code) => fx.toast(code === 'log_full' ? t.logFull : t.changeRefused(code), code === 'log_full' ? 'warning' : 'error'),
     });
   };
@@ -980,11 +1146,18 @@ async function main(): Promise<void> {
    * (its base, everybody's changes), or - alone - the file as the phone app
    * had it, or read again.
    */
-  const reopen = async (view: View, alone = false): Promise<boolean> => {
+  const reopen = async (view: View, alone = false, joined?: CoEditHello): Promise<boolean> => {
     if (switching) return false;
     switching = true;
     button.disabled = true;
     try {
+      if (view === 'editor' && app.view === 'editor') {
+        // The editor goes while the person may be typing in it: covered and
+        // out of focus first, so that nothing is written into it any more.
+        setStatus(t.opening(info.name));
+        (document.activeElement as HTMLElement | null)?.blur?.();
+        window.focus();
+      }
       let doc: Converted;
       let tg: Together | null = null;
       try {
@@ -994,7 +1167,8 @@ async function main(): Promise<void> {
         } else {
           const wasEditor = app.view === 'editor';
           await app.leaveTogether();
-          tg = alone ? null : await joinTogether();
+          app.mayEdit();
+          tg = alone ? null : await joinTogether(joined);
           if (tg || wasEditor || !latest) {
             const o = await openDocument(tg);
             doc = o.doc;
@@ -1005,19 +1179,22 @@ async function main(): Promise<void> {
           }
         }
       } catch (e) {
+        setStatus(null);
         fx.toast(t.switchFailed(reason(e, t)), 'error');
         return false;
       }
+      const readingOnly = app.readingOnly;
       phase('switching');
       setStatus(t.opening(info.name));
       const userId = tg ? tg.me.user : EDITOR_USER_ID;
-      const editable = canEdit && (!tg || tg.me.canEdit);
+      const editable = canEdit && !readingOnly && (!tg || tg.me.canEdit);
       try {
         app.keepSettings();
         editor?.destroyEditor?.();
         editor = null;
         app.link.reset();
         app.frameReplaced(view);
+        if (readingOnly) app.endEditing(t.lockedElsewhere);
         latest = doc;
         key = start(view, userId, editable);
         app.resendSettings();
@@ -1042,17 +1219,63 @@ async function main(): Promise<void> {
       void reopen('editor', true);
       return;
     }
-    // The membership ended (filex could not reach this page a while): join
-    // again, a new member, with everybody's changes.
-    void reopen('editor').then((ok) => {
-      if (ok) fx.toast(t.rejoined, 'info');
-    });
+  };
+
+  /** The document stays on screen, nothing more is written: the person is told why. */
+  const stopHere = (words: string): void => {
+    const unsaved = app.unsaved;
+    void app.leaveTogether();
+    app.endEditing(words, unsaved);
+    try {
+      editor?.denyEditingRights?.(words);
+    } catch (e) {
+      console.warn('[office-editor] ending the editing:', reason(e));
+    }
+    fx.toast(words, 'error');
+  };
+
+  // The member did not get back into its session (together.ts comeBack).
+  onLost = (l) => {
+    if (l.why === 'revoked' || l.why === 'missing') {
+      stopHere(l.why === 'revoked' ? t.accessTaken : t.stoppedHere);
+      return;
+    }
+    void (async () => {
+      if (app.unsaved) {
+        try {
+          await app.rescue();
+          await api.unsent('drop').catch(() => {});
+        } catch (e) {
+          console.warn('[office-editor] saving what the session did not get:', reason(e));
+          stopHere(t.stoppedHere);
+          return;
+        }
+      }
+      if (await reopen('editor', false, l.hello)) fx.toast(t.rejoined, 'info');
+    })();
+  };
+
+  let rebuilding: ReturnType<typeof setInterval> | null = null;
+  onRebuild = () => {
+    rebuilding ??= setInterval(() => {
+      if (!app.together?.active) {
+        if (rebuilding) clearInterval(rebuilding);
+        rebuilding = null;
+        return;
+      }
+      if (!app.quiet || switching) return;
+      if (rebuilding) clearInterval(rebuilding);
+      rebuilding = null;
+      void reopen('editor').then((ok) => {
+        if (ok) fx.toast(t.rejoined, 'info');
+      });
+    }, 1000);
   };
 
   try {
     const tg0 = await joined;
     const userId = tg0 ? tg0.me.user : EDITOR_USER_ID;
-    const editable = canEdit && (!tg0 || tg0.me.canEdit);
+    const editable = canEdit && !app.readingOnly && (!tg0 || tg0.me.canEdit);
     key = start(app.view, userId, editable);
     fx.on('theme', (th) => {
       dark = (th as { mode?: string })?.mode === 'dark';
@@ -1073,6 +1296,8 @@ async function main(): Promise<void> {
   showSwitch();
 
   if (canEdit) {
+    // Before it asks for the save of a document that is being closed.
+    fx.on('save.closing' as never, () => app.closingSave());
     fx.onSave(async () => {
       await app.save();
     });

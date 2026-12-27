@@ -63,6 +63,22 @@ export interface Strings {
   passwordCancel: string;
   /** The person gave no password: the document does not open. */
   passwordNeeded: string;
+  /** The connection to filex is lost; the editor goes on. */
+  offline: string;
+  /** It is back, and what was written meanwhile is with the others. */
+  backOnline: string;
+  /** A save that has to wait for the connection. */
+  saveWaits: string;
+  /** Closed without a connection: the changes stay in this browser. */
+  keptForLater: string;
+  signedOut: string;
+  /** Another program (not filex's editors) has the file open: at the opening, and when coming back. */
+  lockedElsewhere: string;
+  lockedWaiting: string;
+  /** The permission to write the file was taken back while it was open. */
+  accessTaken: string;
+  /** The session is over and the document could not be saved beside the file either. */
+  stoppedHere: string;
 }
 
 const SOURCE = 'github.com/BRF-Tech/filex-office-editor';
@@ -93,7 +109,7 @@ export const STRINGS: Record<UiLang, Strings> = {
     saveFailed: (reason) => `The document could not be saved: ${reason}`,
     saveRefused: {
       changed:
-        'Someone saved this document after you opened it, so your version was not saved over theirs. To keep your changes, download the document, then open it again.',
+        'The file was changed after you opened it (someone saved it, or the password of its folder was changed), so your version was not saved over it. To keep your changes, download the document, then open it again.',
       vault_locked:
         'Someone else is writing to this vault right now, so the document was not saved. Your changes are still here: save again when they are done.',
       vault_lock_lost:
@@ -128,6 +144,15 @@ export const STRINGS: Record<UiLang, Strings> = {
     passwordOpen: 'Open',
     passwordCancel: 'Cancel',
     passwordNeeded: 'the document is protected with a password',
+    offline: 'No connection. You can go on writing; the others get your changes when it is back.',
+    backOnline: 'The connection is back. Your changes are on their way to the others.',
+    saveWaits: 'There is no connection, so the document was not saved. Your changes are still here and are sent when it is back.',
+    keptForLater: 'There is no connection. Your last changes are kept in this browser and offered when you open the document here again.',
+    signedOut: 'You were signed out. Sign in again in another tab; your changes are still here and are sent then.',
+    lockedElsewhere: 'Another program has this file open, so it opens for reading only.',
+    lockedWaiting: 'Another program has this file open. Your changes are still here and are sent when it closes the file.',
+    accessTaken: 'You may no longer edit this document: your permission was taken back. What you wrote and is not saved stays on this screen until you close it; copy what you need.',
+    stoppedHere: 'This document cannot be edited here any more. What is not saved stays on this screen until you close it; copy what you need, then open the file again.',
   },
   tr: {
     opening: (name) => `${name} açılıyor…`,
@@ -139,7 +164,7 @@ export const STRINGS: Record<UiLang, Strings> = {
     saveFailed: (reason) => `Belge kaydedilemedi: ${reason}`,
     saveRefused: {
       changed:
-        'Bu belge siz açtıktan sonra başka biri tarafından kaydedildi, bu yüzden sizin sürümünüz onunkinin üzerine kaydedilmedi. Değişikliklerinizi korumak için belgeyi indirin, sonra yeniden açın.',
+        'Dosya siz açtıktan sonra değişti (biri kaydetti ya da klasörünün parolası değiştirildi), bu yüzden sizin sürümünüz üzerine kaydedilmedi. Değişikliklerinizi korumak için belgeyi indirin, sonra yeniden açın.',
       vault_locked:
         'Şu anda bu kasaya başka biri yazıyor, bu yüzden belge kaydedilmedi. Değişiklikleriniz hâlâ burada: o bitirdiğinde yeniden kaydedin.',
       vault_lock_lost:
@@ -174,5 +199,14 @@ export const STRINGS: Record<UiLang, Strings> = {
     passwordOpen: 'Aç',
     passwordCancel: 'Vazgeç',
     passwordNeeded: 'belge parolayla korunuyor',
+    offline: 'Bağlantı yok. Yazmaya devam edebilirsiniz; bağlantı gelince değişiklikleriniz diğerlerine ulaşır.',
+    backOnline: 'Bağlantı geri geldi. Değişiklikleriniz diğerlerine gönderiliyor.',
+    saveWaits: 'Bağlantı olmadığı için belge kaydedilmedi. Değişiklikleriniz hâlâ burada, bağlantı gelince gönderilecek.',
+    keptForLater: 'Bağlantı yok. Son değişiklikleriniz bu tarayıcıda tutuluyor ve belgeyi burada yeniden açtığınızda size sunulacak.',
+    signedOut: 'Oturumunuz kapandı. Başka bir sekmede yeniden giriş yapın; değişiklikleriniz hâlâ burada, o zaman gönderilecek.',
+    lockedElsewhere: 'Bu dosya başka bir programda açık, bu yüzden yalnızca okumak için açıldı.',
+    lockedWaiting: 'Bu dosya başka bir programda açık. Değişiklikleriniz hâlâ burada, o program dosyayı kapatınca gönderilecek.',
+    accessTaken: 'Bu belgeyi artık düzenleyemezsiniz: izniniz geri alındı. Yazıp kaydedemedikleriniz siz kapatana kadar bu ekranda kalır; gerekenleri kopyalayın.',
+    stoppedHere: 'Bu belge artık burada düzenlenemiyor. Kaydedilmemiş olanlar siz kapatana kadar bu ekranda kalır; gerekenleri kopyalayın, sonra dosyayı yeniden açın.',
   },
 };

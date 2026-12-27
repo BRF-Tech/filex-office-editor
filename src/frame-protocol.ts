@@ -122,6 +122,22 @@ export interface CoRefused {
   code: string;
 }
 
+/** filex lost this member (no connection for a while): the editor goes on, what it sends waits. */
+export interface CoAway {
+  t: 'co-away';
+}
+
+/** In the same session again, as a new member; the log goes on from the entry after the last one. */
+export interface CoBack {
+  t: 'co-back';
+  client: string;
+}
+
+/** The page closes without a connection: hand over what the editor has not sent. */
+export interface CoKeep {
+  t: 'co-keep';
+}
+
 /** The app page asks for the document as the editor holds it now. */
 export interface SnapshotRequest {
   t: 'snapshot';
@@ -171,7 +187,10 @@ export type ToFrame =
   | CoCursorIn
   | CoMediaMessage
   | CoMediaStored
-  | CoRefused;
+  | CoRefused
+  | CoAway
+  | CoBack
+  | CoKeep;
 
 /** The document as the editor holds it: what x2t turns back into an office file. */
 export interface SnapshotResult {
@@ -267,6 +286,14 @@ export interface CoMediaPut {
   bytes: ArrayBuffer;
 }
 
+/**
+ * Editing together: a change of this editor's landed behind changes it was
+ * not made on; open the document again from the log at the next quiet moment.
+ */
+export interface CoRebuild {
+  t: 'co-rebuild';
+}
+
 export type FromFrame =
   | SnapshotResult
   | SaveRequest
@@ -278,7 +305,8 @@ export type FromFrame =
   | CoAppendRequest
   | CoLeaseRequest
   | CoCursorOut
-  | CoMediaPut;
+  | CoMediaPut
+  | CoRebuild;
 
 export function isFrameHello(v: unknown): boolean {
   return !!v && typeof v === 'object' && (v as { type?: unknown }).type === FRAME_HELLO && (v as { v?: unknown }).v === FRAME_VERSION;

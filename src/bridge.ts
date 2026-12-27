@@ -124,6 +124,13 @@ export interface BridgeHost {
   cursor(body: { cursor: unknown }): void;
   /** The person pressed Save: write the file now. The result comes to saved(). */
   save(): void;
+  /**
+   * A change of this editor's landed after changes it was not made on (its
+   * lease ran out while it could not be sent): nothing is lost, but the
+   * editor's document may order them differently from everybody else's. Open
+   * it again from the log at the next quiet moment.
+   */
+  rebuild?(): void;
   /** Something the bridge does not do (yet), for the frame's diagnostics. */
   notice?(what: string, detail?: unknown): void;
 }
@@ -150,6 +157,38 @@ export interface BridgeOptions {
    */
   together?: boolean;
   now?: () => number;
+  /** A timer; what it returns stops it (tests). */
+  later?: (run: () => void, ms: number) => () => void;
+}
+
+/** The editor gives a lock request up after 10 s: before that the bridge answers it from its own table. */
+export const LOCK_WAIT_MS = 3000;
+/** The editor gives the question of the lease up after 10 s: before that it is told "not now". */
+export const LEASE_WAIT_MS = 8000;
+/** How long apart a change that was not placed asks for the lease again. */
+export const RESEND_MS = 1000;
+/** Refusals no retry changes: the person is told, the editor's own repeat may try again. */
+const FINAL_REFUSALS: readonly string[] = ['log_full', 'read_only', 'too_large', 'invalid', 'not_granted'];
+
+/** Whether a refused change is tried again by the bridge (nobody has to be told). */
+export function retriedRefusal(code: string): boolean {
+  return !FINAL_REFUSALS.includes(code);
+}
+
+/** A batch of the editor's that the log does not hold yet. */
+interface Outstanding {
+  body: ChangesBody;
+  /** `sent`: on its way; `lost`: to be sent again under a new lease; `refused`: the editor's repeat may try. */
+  state: 'sent' | 'lost' | 'refused';
+  /** Somebody else's changes landed since the editor made it. */
+  behind: boolean;
+}
+
+/** A lock request the log does not hold yet. */
+interface AskedLock {
+  blocks: LockBlock[];
+  key: string;
+  at: number;
 }
 
 /** The keeper's ids. Its index is 0: the relay starts members at 1. */
@@ -202,14 +241,54 @@ export class OfficeBridge {
   private awaitingLease = false;
   private saveTime: number | null = null;
   private readonly now: () => number;
+  private readonly later: (run: () => void, ms: number) => () => void;
+  /**
+   * The memberships this editor has had. A page the relay lost for a while
+   * joins again as a new member; the editor keeps the identity it started
+   * with, and every one of these is it.
+   */
+  private readonly mine = new Set<string>();
+  private client: string;
+  /** Between two memberships: nothing can be sent. */
+  private away = false;
+  /** Came back, and its new join has not been read yet. */
+  private returning = false;
+  private leaseInFlight = false;
+  private stopLeaseTimer: (() => void) | null = null;
+  /** In the order the editor made them. */
+  private outstanding: Outstanding[] = [];
+  private asked: AskedLock[] = [];
+  /** Locks of the last membership, to ask for again as the new one. */
+  private carried: LockBlock[] = [];
+  private stopLockTimer: (() => void) | null = null;
+  /** The log does not answer: lock requests are answered from the table at once. */
+  private stalled = false;
+  /** The page is closing and cannot reach the log (keep()). */
+  private keeping = false;
+  /** The parts of the batch before this one landed behind somebody else's changes. */
+  private partBehind = false;
+  /** Batches answered before the log had them (keep()): how many changes each holds. */
+  private readonly ahead: number[] = [];
 
   constructor(private readonly o: BridgeOptions) {
     this.locks = new LockTable(o.editorType);
     this.now = o.now ?? (() => Date.now());
+    this.later =
+      o.later ??
+      ((run, ms) => {
+        const h = setTimeout(run, ms);
+        return () => clearTimeout(h);
+      });
+    this.client = o.me.client;
+    this.mine.add(o.me.client);
   }
 
   private get me(): BridgeMember {
     return this.o.me;
+  }
+
+  private get myId(): string {
+    return editorUserId(this.me.user, this.me.indexUser);
   }
 
   private send(msg: ServerMessage): void {
@@ -261,13 +340,129 @@ export class OfficeBridge {
 
   /** The relay's answer to lease(). */
   onLease(granted: boolean): void {
-    if (!this.awaitingLease) {
-      // Nobody asked any more: do not sit on it.
-      if (granted) this.o.host.lease('release', this.changesSeq);
+    this.leaseInFlight = false;
+    if (this.awaitingLease) {
+      this.answerLease(granted);
       return;
     }
+    const lost = this.outstanding.filter((w) => w.state === 'lost');
+    if (lost.length > 0 && !this.away) {
+      if (granted) {
+        for (const w of lost) {
+          w.state = 'sent';
+          this.o.host.append({ kind: 'changes', body: w.body });
+        }
+      } else {
+        this.later(() => this.resend(), RESEND_MS);
+      }
+      return;
+    }
+    // Nobody asked any more: do not sit on it.
+    if (granted) this.o.host.lease('release', this.changesSeq);
+  }
+
+  private answerLease(granted: boolean): void {
     this.awaitingLease = false;
+    this.stopLeaseTimer?.();
+    this.stopLeaseTimer = null;
     this.send({ type: 'saveLock', saveLock: !granted });
+  }
+
+  /** One question at a time: a second one on its way could take or give back the lease of the first. */
+  private askLease(): void {
+    if (this.leaseInFlight) return;
+    this.leaseInFlight = true;
+    this.o.host.lease('acquire', this.changesSeq);
+  }
+
+  /**
+   * The lease first: it is given only to a page that has read every change,
+   * so a batch that was placed although its answer never came is read (and
+   * answered) before it could be sent twice.
+   */
+  private resend(): void {
+    if (!this.away && !this.returning && this.outstanding.some((w) => w.state === 'lost')) this.askLease();
+  }
+
+  /** filex refused something this editor appended. */
+  onRefused(kind: string, code: string): void {
+    if (kind === 'changes') {
+      const w = this.outstanding.find((x) => x.state === 'sent');
+      if (!w) return;
+      w.state = retriedRefusal(code) ? 'lost' : 'refused';
+      this.resend();
+    } else if (kind === 'lock' && !this.away && !this.returning && this.asked.length > 0 && retriedRefusal(code)) {
+      this.later(() => this.askCarried(), RESEND_MS);
+    }
+  }
+
+  /**
+   * The membership ended (the relay could not reach this page for a while).
+   * The editor goes on: what it asks for waits here until back().
+   */
+  onAway(): void {
+    this.away = true;
+    this.returning = false;
+    for (const w of this.outstanding) if (w.state === 'sent') w.state = 'lost';
+    if (this.asked.length > 0) this.answerLocks();
+  }
+
+  /** In the same session again, as `client`; the entries missed come next. */
+  onBack(client: string): void {
+    this.mine.add(client);
+    this.client = client;
+    this.away = false;
+    this.returning = true;
+  }
+
+  /** The new membership's join has been read: ask again for what the old one held and wanted. */
+  private returned(): void {
+    this.returning = false;
+    this.stalled = false;
+    this.askCarried();
+    this.resend();
+  }
+
+  private askCarried(): void {
+    if (this.away || this.returning) return;
+    const seen = new Set<string>();
+    const blocks: LockBlock[] = [];
+    for (const b of [...this.carried, ...this.asked.flatMap((a) => a.blocks)]) {
+      const k = JSON.stringify(b);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      blocks.push(b);
+    }
+    this.carried = [];
+    this.asked = [];
+    if (blocks.length > 0) this.askLocks(blocks);
+  }
+
+  /**
+   * The page is closing and the log cannot be reached: the editor hands over
+   * what it still holds now, whatever the lease says. The host keeps it, and
+   * sends it at the next opening. ⚠ Only for closing: an editor that goes on
+   * is better kept waiting, because it moves its unsent changes past
+   * everybody else's when its turn comes.
+   */
+  keep(): void {
+    if (this.away || !this.me.canEdit) return;
+    this.keeping = true;
+    for (const w of this.outstanding.splice(0)) {
+      if (w.state === 'refused') continue;
+      if (w.state === 'lost') this.o.host.append({ kind: 'changes', body: w.body });
+      this.answerAhead(w.body);
+    }
+    if (this.awaitingLease) this.answerLease(true);
+  }
+
+  private answerAhead(b: ChangesBody): void {
+    const from = this.changes.length + this.ahead.reduce((x, n) => x + n, 0);
+    this.ahead.push(b.changes.length);
+    const total = from + b.changes.length;
+    const index = b.start && (b.deleteIndex === null || b.deleteIndex === -1) ? from : -1;
+    if (b.end) this.send({ type: 'unSaveLock', index, time: changeTime(this.now()), syncChangesIndex: total });
+    else this.send({ type: 'savePartChanges', changesIndex: index, syncChangesIndex: total });
   }
 
   /** The save the person asked for is written (or failed). */
@@ -281,7 +476,7 @@ export class OfficeBridge {
   /** Another member's cursor. */
   onCursor(client: string, body: { cursor?: unknown }): void {
     const m = this.members.get(client);
-    if (!m || client === this.me.client) return;
+    if (!m || this.mine.has(client)) return;
     this.live({
       type: 'cursor',
       messages: [{ cursor: body.cursor, time: this.now(), user: editorUserId(m.user, m.indexUser), useridoriginal: m.user }],
@@ -304,7 +499,7 @@ export class OfficeBridge {
       connectionId: 'filex-keeper',
       isCloseCoAuthoring: false,
     };
-    const people = [...this.members.values()].map((m) => ({
+    const people = [...this.members.values()].filter((m) => !this.mine.has(m.client) || m.client === this.client || !this.members.has(this.client)).map((m) => ({
       id: editorUserId(m.user, m.indexUser),
       idOriginal: m.user,
       username: personName(m.name),
@@ -420,8 +615,31 @@ export class OfficeBridge {
 
   private onGetLock(msg: EditorMessage): void {
     if (this.refuse('getLock')) return;
-    const blocks = Array.isArray(msg.block) ? (msg.block as LockBlock[]) : [];
-    this.o.host.append({ kind: 'lock', body: { blocks } });
+    this.askLocks(Array.isArray(msg.block) ? (msg.block as LockBlock[]) : []);
+  }
+
+  private askLocks(blocks: LockBlock[]): void {
+    this.asked.push({ blocks, key: JSON.stringify(blocks), at: this.now() });
+    const waits = this.away || this.returning;
+    if (!waits) this.o.host.append({ kind: 'lock', body: { blocks } });
+    if (waits || this.stalled) this.answerLocks();
+    else this.stopLockTimer ??= this.later(() => this.lockWaited(), LOCK_WAIT_MS);
+  }
+
+  private lockWaited(): void {
+    this.stopLockTimer = null;
+    if (this.asked.length === 0) return;
+    this.stalled = true;
+    this.answerLocks();
+  }
+
+  /**
+   * The log has not answered a lock request (no connection): the editor is
+   * answered from the table as it is here, so that the person can go on
+   * writing. The log's own answer follows when it comes.
+   */
+  private answerLocks(): void {
+    this.live({ type: 'getLock', locks: this.locks.preview(this.myId, this.asked) });
   }
 
   private onIsSaveLock(msg: EditorMessage): void {
@@ -445,16 +663,32 @@ export class OfficeBridge {
     // there the server's way out after expire.saveLock: the shim loses no
     // message, so an editor behind is behind for a turn, not for good.
     const sync = typeof msg.syncChangesIndex === 'number' ? msg.syncChangesIndex : 0;
-    if (sync !== this.changes.length) {
+    if (sync !== this.changes.length + this.ahead.reduce((x, n) => x + n, 0)) {
       this.send({ type: 'saveLock', saveLock: true });
       return;
     }
+    if (this.keeping || this.away || this.returning) {
+      this.send({ type: 'saveLock', saveLock: !this.keeping });
+      return;
+    }
     this.awaitingLease = true;
-    this.o.host.lease('acquire', this.changesSeq);
+    this.stopLeaseTimer?.();
+    this.stopLeaseTimer = this.later(() => {
+      this.stopLeaseTimer = null;
+      if (this.awaitingLease) this.answerLease(false);
+    }, LEASE_WAIT_MS);
+    this.askLease();
   }
 
   private onSaveChanges(msg: EditorMessage): void {
     if (this.refuse('saveChanges')) return;
+    // The editor sends a batch again when it was not answered for a minute
+    // (docscoapi.js errorTimeOutSave, `reSave`). The first one is still on its
+    // way: put in the log twice, every letter of it would be there twice.
+    if (msg.reSave) {
+      if (this.outstanding.some((w) => w.state !== 'refused')) return;
+      this.outstanding = [];
+    }
     if (typeof msg.changes !== 'string') {
       this.notice('unsupported', 'binary changes');
       return;
@@ -470,25 +704,37 @@ export class OfficeBridge {
       this.notice('malformed', 'saveChanges');
       return;
     }
-    this.o.host.append({
-      kind: 'changes',
-      body: {
-        changes,
-        start: msg.startSaveChanges === true,
-        end: msg.endSaveChanges === true,
-        deleteIndex: typeof msg.deleteIndex === 'number' ? msg.deleteIndex : null,
-        releaseLocks: msg.releaseLocks === true,
-        excel: msg.isExcel === true,
-        coAuthoring: msg.isCoAuthoring !== false,
-        excelInfo: typeof msg.excelAdditionalInfo === 'string' ? msg.excelAdditionalInfo : null,
-      },
-    });
+    const body: ChangesBody = {
+      changes,
+      start: msg.startSaveChanges === true,
+      end: msg.endSaveChanges === true,
+      deleteIndex: typeof msg.deleteIndex === 'number' ? msg.deleteIndex : null,
+      releaseLocks: msg.releaseLocks === true,
+      excel: msg.isExcel === true,
+      coAuthoring: msg.isCoAuthoring !== false,
+      excelInfo: typeof msg.excelAdditionalInfo === 'string' ? msg.excelAdditionalInfo : null,
+    };
+    if (this.keeping) {
+      this.o.host.append({ kind: 'changes', body });
+      this.answerAhead(body);
+      return;
+    }
+    const waits = this.away || this.returning;
+    this.outstanding.push({ body, state: waits ? 'lost' : 'sent', behind: this.partBehind });
+    if (!waits) this.o.host.append({ kind: 'changes', body });
   }
 
   private onUnlockDocument(msg: EditorMessage): void {
     const deleteIndex = typeof msg.deleteIndex === 'number' ? msg.deleteIndex : null;
     const releaseLocks = msg.releaseLocks === true;
-    if (this.me.canEdit && (releaseLocks || (deleteIndex !== null && deleteIndex !== -1))) {
+    if (this.away || this.returning) {
+      // The old membership's locks go with it; none is asked for again.
+      if (releaseLocks) {
+        this.locks.releaseUser(this.myId);
+        this.asked = [];
+        this.carried = [];
+      }
+    } else if (this.me.canEdit && (releaseLocks || (deleteIndex !== null && deleteIndex !== -1))) {
       this.o.host.append({ kind: 'release', body: { deleteIndex, locks: releaseLocks } });
     }
     if (msg.isSave === true) {
@@ -557,7 +803,7 @@ export class OfficeBridge {
   }
 
   private isMine(m: BridgeMember): boolean {
-    return m.client === this.me.client;
+    return this.mine.has(m.client);
   }
 
   private cut(deleteIndex: number | null): boolean {
@@ -587,10 +833,24 @@ export class OfficeBridge {
     // joined (filex 0.56): the editor never made them, so they are not an
     // answer to a save of its own - they reach it with the rest of the log,
     // in its auth answer.
-    const mine = this.isMine(author) && this.authed;
+    //
+    // After it authorised, too, only a batch the editor is waiting for is
+    // its own: one filex sent for an earlier opening of this browser is news
+    // to it. One that keep() answered already gets no second answer.
+    const ours = this.isMine(author) && this.authed;
+    const answered = ours && this.outstanding.length === 0 && this.ahead.length > 0;
+    const mine = ours && this.outstanding.length > 0;
+    if (answered) this.ahead.shift();
+    else if (!mine) for (const w of this.outstanding) w.behind = true;
+    if (mine) {
+      const behind = (this.outstanding.shift()?.behind ?? false) || this.partBehind;
+      this.partBehind = behind && !b.end;
+      if (behind && b.end) this.o.host.rebuild?.();
+    }
     if (b.end) {
       if (b.excel && b.coAuthoring && b.excelInfo) this.locks.recalcExcel(authorId, b.excelInfo);
       const released = b.releaseLocks ? this.locks.releaseUser(authorId) : [];
+      if (answered) return;
       if (mine) {
         this.send({ type: 'unSaveLock', index: changesIndex, time, syncChangesIndex: total });
         this.o.host.lease('release', seq);
@@ -607,6 +867,7 @@ export class OfficeBridge {
       });
       return;
     }
+    if (answered) return;
     if (mine) {
       this.send({ type: 'savePartChanges', changesIndex, syncChangesIndex: total });
       return;
@@ -624,6 +885,16 @@ export class OfficeBridge {
   /** getLock: the same rules on the same table everywhere; the answer goes to everybody who may write. */
   private applyLock(at: number, author: BridgeMember, b: LockBody): void {
     const table = this.locks.request(editorUserId(author.user, author.indexUser), b.blocks, at);
+    if (this.isMine(author)) {
+      const key = JSON.stringify(b.blocks);
+      const i = this.asked.findIndex((a) => a.key === key);
+      if (i >= 0) this.asked.splice(i, 1);
+      this.stalled = false;
+      if (this.asked.length === 0) {
+        this.stopLockTimer?.();
+        this.stopLockTimer = null;
+      }
+    }
     if (this.isMine(author) || this.me.canEdit) this.live({ type: 'getLock', locks: table });
   }
 
@@ -638,6 +909,13 @@ export class OfficeBridge {
   }
 
   private applyJoin(m: BridgeMember, at: number): void {
+    if (this.mine.has(m.client) && m.client !== this.me.client) {
+      // This editor's new membership: the same person to it, under the
+      // identity it was started with.
+      this.members.set(m.client, { ...this.me, client: m.client, canEdit: m.canEdit });
+      if (m.client === this.client && this.returning) this.returned();
+      return;
+    }
     this.members.set(m.client, m);
     if (m.client === this.me.client) return;
     this.live({ type: 'connectState', participantsTimestamp: at, participants: this.participants(), waitAuth: false });
@@ -646,7 +924,15 @@ export class OfficeBridge {
   /** closeDocument: the others learn who left, and its locks go. */
   private applyLeave(client: string, at: number): void {
     const m = this.members.get(client);
-    if (!m || client === this.me.client) return;
+    if (!m) return;
+    if (this.mine.has(client)) {
+      // An earlier membership of this editor: its locks go here as they go
+      // everywhere, and the new membership asks for them again.
+      this.members.delete(client);
+      this.carried.push(...this.locks.releaseUser(this.myId).map((l) => l.block));
+      if (client !== this.client && !this.away && !this.returning) this.askCarried();
+      return;
+    }
     this.members.delete(client);
     const removed = this.locks.releaseUser(editorUserId(m.user, m.indexUser));
     this.live({ type: 'connectState', participantsTimestamp: at, participants: this.participants(), waitAuth: false });

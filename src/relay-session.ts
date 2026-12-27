@@ -12,7 +12,7 @@
 // order, the bridge's own appends included (they come back with their place
 // in the log, like everybody else's).
 //
-// Two things are this class's own:
+// Three things are this class's own:
 //
 //   - the bridge starts once its member's join is read, and the log as far as
 //     its head when filex handed the session over: everything before it - the
@@ -23,6 +23,10 @@
 //     the change that shows it is appended: a change waits until every
 //     image inserted before it is kept, so another member never applies a
 //     change whose image it cannot fetch.
+//
+//   - filex may lose the page for a while (no connection). The editor goes on
+//     (away); once the page is in the same session again, as a new member
+//     (back), the log goes on from the entry after the last one read.
 //
 // Transport-agnostic: `out` is the way to the app page (frame/main.ts posts
 // it on the frame's port), and the app page's answers are its methods.
@@ -42,7 +46,13 @@ export interface RelaySessionOptions {
 }
 
 /** A bridge that hears other members' cursors too. */
-export type RelayBridge = SessionBridge & { onCursor?(client: string, body: { cursor?: unknown }): void };
+export type RelayBridge = SessionBridge & {
+  onCursor?(client: string, body: { cursor?: unknown }): void;
+  onRefused?(kind: string, code: string): void;
+  onAway?(): void;
+  onBack?(client: string): void;
+  keep?(): void;
+};
 
 export class RelaySession {
   private bridge: RelayBridge | null = null;
@@ -62,8 +72,12 @@ export class RelaySession {
   private leaseSeq = 0;
   private readonly leases = new Map<number, true>();
   private broken = false;
+  /** This page's memberships: a cursor of none of them is somebody else's. */
+  private readonly mine = new Set<string>();
 
-  constructor(private readonly o: RelaySessionOptions) {}
+  constructor(private readonly o: RelaySessionOptions) {
+    this.mine.add(o.me.client);
+  }
 
   /** The bridge's host: the log is filex's, the rest is the frame's. */
   host(side: EditorSide): BridgeHost {
@@ -71,6 +85,7 @@ export class RelaySession {
       toEditor: side.toEditor,
       save: side.save,
       notice: side.notice,
+      rebuild: () => this.o.out({ t: 'co-rebuild' }),
       append: (a) => this.append(a),
       lease: (op, seen) => this.lease(op, seen),
       cursor: (body) => {
@@ -87,6 +102,8 @@ export class RelaySession {
     if (this.started) throw new Error('office-e2e: the session has started already');
     this.started = true;
     this.bridge = bridge;
+    // Lost and back before the editor had started: the bridge learns its memberships first.
+    for (const c of this.mine) if (c !== this.o.me.client) bridge.onBack?.(c);
     for (const e of this.early.splice(0)) this.apply(e);
   }
 
@@ -138,7 +155,7 @@ export class RelaySession {
 
   /** Another member's cursor. */
   cursorFrom(client: string, cursor: unknown): void {
-    if (client === this.o.me.client) return;
+    if (this.mine.has(client)) return;
     this.bridge?.onCursor?.(client, { cursor });
   }
 
@@ -154,6 +171,23 @@ export class RelaySession {
   /** filex refused something this editor appended. */
   refused(kind: string, code: string): void {
     this.o.notice?.('refused', `${kind}: ${code}`);
+    if (!this.broken) this.bridge?.onRefused?.(kind, code);
+  }
+
+  /** filex lost this page: nothing goes out until back(). */
+  away(): void {
+    if (!this.broken) this.bridge?.onAway?.();
+  }
+
+  /** In the same session again, as `client`; its entries go on after the last one read. */
+  back(client: string): void {
+    this.mine.add(client);
+    if (!this.broken) this.bridge?.onBack?.(client);
+  }
+
+  /** The page closes without a connection: the editor hands over what it holds. */
+  keep(): void {
+    if (!this.broken) this.bridge?.keep?.();
   }
 
   /** The session cannot go on together (filex said `broken`): nothing more goes out or in. */

@@ -18,6 +18,11 @@
 //     blobs, a few tries while its upload may still be under way);
 //   - the editor page's appends, lease and cursor go to filex; filex's answer
 //     to a lease goes back;
+//   - a lost connection: filex drops a page it could not reach for a while.
+//     The editor stays open and the person goes on writing; this page joins
+//     the same session again as a new member, reads what it missed, and what
+//     the editor held goes after it (bridge.ts onAway/onBack). Only a session
+//     that is not there any more, or not this person's, ends that (`onLost`);
 //   - who saves: every member folds the same log into the same answer
 //     (coedit.ts foldSave) - the ten-minute version is the saver's, the last
 //     writer to leave saves, and only the last writer is told "unsaved
@@ -39,10 +44,12 @@ import {
   unsaved,
   type CoEditDropped,
   type CoEditHello,
+  type CoEditJoinExtra,
   type SaveState,
 } from '../coedit';
 import type { BridgeEntry, BridgeMember } from '../bridge';
 import type { FromFrame, ToFrame } from '../frame-protocol';
+import { retriedRefusal } from '../bridge';
 import { ALONE_CODES, codeOf, messageOf, type CoEditApi } from './coedit-client';
 
 /** How long apart the app page hands filex a cursor (the latest wins). */
@@ -51,6 +58,33 @@ export const CURSOR_EVERY_MS = 250;
 export const MEDIA_TRIES_MS = [0, 250, 500, 1000, 2000, 4000, 8000];
 /** How many times a join filex answers "not_ready" (the starter has not put the base yet) is tried. */
 export const JOIN_TRIES = 3;
+/** How long apart a lost member tries to join again (the last one stays). */
+export const REJOIN_MS = [500, 1000, 2000, 4000, 8000, 15_000];
+/** How long an inserted image is tried again while filex cannot be reached. */
+export const IMAGE_TRIES = 300;
+const IMAGE_WAIT_MS = 2000;
+
+/** Why a lost member does not get back into its session. */
+export type Lost =
+  /** The session is over, or another one took its place (`hello`: joined already). */
+  | { why: 'ended'; hello?: CoEditHello }
+  /** The person may not write the file any more. */
+  | { why: 'revoked' }
+  /** The file is not there any more. */
+  | { why: 'missing' };
+
+/** Joins filex refuses for now only: there is no answer, or it says "later". */
+const LATER = new Set(['failed', 'not_ready', 'busy', 'gone', 'behind', 'locked', 'coedit_locked', 'coedit_full', 'unauthenticated', 'unauthorized']);
+
+/** What a refused join means for a member that wants its session back; null: try again. */
+export function lostBy(e: unknown, dropped: string): Lost | null {
+  const code = codeOf(e);
+  const word = messageOf(e);
+  if (code === 'not_found') return { why: dropped === 'revoked' ? 'revoked' : 'missing' };
+  if (code === 'not_granted' || code === 'read_only' || word === 'forbidden') return { why: 'revoked' };
+  if (LATER.has(word) || code === '' || (code === 'failed' && !/^coedit_/.test(word) && word !== 'forged')) return null;
+  return { why: 'ended' };
+}
 
 export type JoinOutcome =
   | { ok: true; hello: CoEditHello }
@@ -64,11 +98,15 @@ const realSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
  * filex's plain answer (no editing together here) or something went wrong
  * (the person is told they edit alone).
  */
-export async function joinSession(api: CoEditApi, sleep: (ms: number) => Promise<void> = realSleep): Promise<JoinOutcome> {
+export async function joinSession(
+  api: CoEditApi,
+  sleep: (ms: number) => Promise<void> = realSleep,
+  extra?: CoEditJoinExtra,
+): Promise<JoinOutcome> {
   let last: unknown = null;
   for (let i = 0; i < JOIN_TRIES; i++) {
     try {
-      const hello = await api.join(0);
+      const hello = await api.join(0, extra);
       if (!hello || typeof hello.session !== 'string' || !hello.me || typeof hello.me.client !== 'string') {
         return { ok: false, code: 'failed', message: 'filex answered the join with something else', expected: false };
       }
@@ -96,8 +134,20 @@ export interface TogetherOptions {
   notice?: (what: string, detail?: unknown) => void;
   /** Who is in, what is saved, changed (the app page re-reads lastWriter, unsaved). */
   onChange?: () => void;
-  /** filex stopped handing entries over (`gone`: join again; `broken`: stop). */
+  /** The log does not check out: stop editing together. */
   onDropped?: (d: CoEditDropped) => void;
+  /** filex dropped this member; it is joining again by itself (`why`: filex's word). */
+  onAway?: (why: string) => void;
+  /** It cannot join yet for a reason the person can do something about (`coedit_locked`, `unauthenticated`). */
+  onWaiting?: (word: string) => void;
+  /** In the session again, with what was missed on its way to the editor. */
+  onBack?: () => void;
+  /** It does not get back in. */
+  onLost?: (l: Lost) => void;
+  /** The editor's document has to be opened again from the log, at a quiet moment. */
+  onRebuild?: () => void;
+  /** What a join of this page is asked besides (`lock`). */
+  joinExtra?: CoEditJoinExtra;
   /** filex refused an append (`no_lease`, `log_full`, `read_only`...). */
   onRefused?: (kind: string, code: string) => void;
   /** The local clock (tests). */
@@ -107,8 +157,17 @@ export interface TogetherOptions {
 
 export class Together {
   readonly hello: CoEditHello;
-  /** This member, as the bridge lists it (the editor is configured with its user id). */
+  /** This member, as the bridge lists it (the editor is configured with its user id). It stays through a rejoin. */
   readonly me: BridgeMember;
+  /** The relay's id of the membership now. */
+  private client: string;
+  /** Every one this page had. */
+  private readonly clients = new Set<string>();
+  /** The last entry filex handed over. */
+  private lastSeq = 0;
+  private lost = false;
+  private coming = false;
+  private backWaiters: ((ok: boolean) => void)[] = [];
   private toFrame: (m: ToFrame, transfer?: Transferable[]) => void = () => {};
   private readonly offs: (() => void)[] = [];
   private pipeline: Promise<void> = Promise.resolve();
@@ -138,19 +197,29 @@ export class Together {
   constructor(private readonly o: TogetherOptions) {
     this.hello = o.hello;
     this.me = bridgeMember(o.hello.me);
+    this.client = this.me.client;
+    this.clients.add(this.client);
     this.now = o.now ?? (() => Date.now());
     this.sleep = o.sleep ?? realSleep;
     this.offs.push(
       o.api.onEntry((e) => this.onEntry(e)),
       o.api.onCursor((c) => {
-        if (!this.stopped && c && typeof c.client === 'string' && c.client !== this.me.client) {
+        if (!this.stopped && c && typeof c.client === 'string' && !this.clients.has(c.client)) {
           this.toFrame({ t: 'co-cursor-in', client: c.client, cursor: c.cursor });
         }
       }),
       o.api.onDropped((d) => {
         if (this.stopped) return;
-        this.stopped = true;
-        this.o.onDropped?.(d);
+        if (d.reason === 'broken') {
+          this.stopped = true;
+          this.settleBack(false);
+          this.o.onDropped?.(d);
+          return;
+        }
+        this.lost = true;
+        this.toFrame({ t: 'co-away' });
+        this.o.onAway?.(d.why ?? '');
+        void this.comeBack(d.why ?? '');
       }),
     );
   }
@@ -190,6 +259,99 @@ export class Together {
   }
 
   // -------------------------------------------------------------------------
+  // Lost, and back
+  // -------------------------------------------------------------------------
+
+  /** The connection to the session is lost; the editor goes on, and this page joins again. */
+  get away(): boolean {
+    return this.lost && !this.stopped;
+  }
+
+  /** Resolves true once this page is in the session (now, or within `ms`). */
+  inSession(ms: number): Promise<boolean> {
+    if (this.stopped) return Promise.resolve(false);
+    if (!this.lost) return Promise.resolve(true);
+    return new Promise((resolve) => {
+      this.backWaiters.push(resolve);
+      void this.sleep(ms).then(() => resolve(false));
+    });
+  }
+
+  private settleBack(ok: boolean): void {
+    for (const w of this.backWaiters.splice(0)) w(ok);
+  }
+
+  private async comeBack(dropped: string): Promise<void> {
+    if (this.coming) return;
+    this.coming = true;
+    let told = '';
+    try {
+      for (let i = 0; this.lost && !this.stopped; i++) {
+        let hello: CoEditHello;
+        try {
+          hello = await this.o.api.join(0, { ...this.o.joinExtra, resume: true });
+        } catch (e) {
+          if (this.stopped) return;
+          const lost = lostBy(e, dropped);
+          if (lost) {
+            this.end(lost);
+            return;
+          }
+          const word = messageOf(e);
+          if (word !== told) this.o.onWaiting?.(word);
+          told = word;
+          await this.sleep(REJOIN_MS[Math.min(i, REJOIN_MS.length - 1)]);
+          continue;
+        }
+        if (this.stopped) {
+          void this.o.api.leave().catch(() => {});
+          return;
+        }
+        if (this.me.canEdit && hello.me?.canEdit !== true) {
+          await this.o.api.leave().catch(() => {});
+          this.end({ why: 'revoked' });
+          return;
+        }
+        if (hello.session !== this.hello.session || hello.head < this.lastSeq) {
+          this.end({ why: 'ended', hello });
+          return;
+        }
+        this.client = hello.me.client;
+        this.clients.add(this.client);
+        this.lost = false;
+        this.toFrame({ t: 'co-back', client: this.client });
+        try {
+          await this.o.api.subscribe(this.lastSeq);
+        } catch {
+          // Dropped again at once: the loop goes on.
+          this.lost = true;
+          this.toFrame({ t: 'co-away' });
+          continue;
+        }
+        if (!this.lost) {
+          this.settleBack(true);
+          this.o.onBack?.();
+        }
+      }
+    } finally {
+      this.coming = false;
+    }
+  }
+
+  private end(l: Lost): void {
+    this.stopped = true;
+    this.settleBack(false);
+    this.o.onLost?.(l);
+  }
+
+  /** The page closes without a connection: the editor hands over what it holds, and filex keeps it in the browser. */
+  async keepUnsent(settled: () => Promise<void>): Promise<void> {
+    this.toFrame({ t: 'co-keep' });
+    await settled();
+    await this.o.api.unsent('flush');
+  }
+
+  // -------------------------------------------------------------------------
   // The log
   // -------------------------------------------------------------------------
 
@@ -204,6 +366,8 @@ export class Together {
       this.o.onDropped?.({ from: this.save.changesHead, reason: 'broken' });
       return;
     }
+    if (e.seq <= this.lastSeq) return;
+    this.lastSeq = e.seq;
     this.pipeline = this.pipeline.then(() => this.deliver(e)).catch((err) => this.o.notice?.('entry', (err as Error)?.message ?? err));
   }
 
@@ -256,7 +420,8 @@ export class Together {
         this.o.api.append(m.append.kind, m.append.body).catch((e) => {
           const code = messageOf(e) || codeOf(e) || 'failed';
           this.toFrame({ t: 'co-refused', kind: m.append.kind, code });
-          this.o.onRefused?.(m.append.kind, code);
+          // What the editor page sends again by itself is nobody's news.
+          if (!this.lost && !retriedRefusal(code)) this.o.onRefused?.(m.append.kind, code);
         });
         return true;
       case 'co-lease':
@@ -264,7 +429,7 @@ export class Together {
           if (!this.stopped) this.lease('release', m.seen).catch(() => {});
           return true;
         }
-        if (this.stopped) {
+        if (this.stopped || this.lost) {
           this.toFrame({ t: 'co-lease-answer', id: m.id, granted: false });
           return true;
         }
@@ -283,17 +448,38 @@ export class Together {
           this.toFrame({ t: 'co-media-stored', name, ok: false });
           return true;
         }
-        this.o.api.putBlob(mediaBlobName(name), m.bytes).then(
-          () => this.toFrame({ t: 'co-media-stored', name, ok: true }),
-          (e) => {
-            this.o.notice?.('image', `media/${name}: ${messageOf(e) || codeOf(e)}`);
-            this.toFrame({ t: 'co-media-stored', name, ok: false });
-          },
-        );
+        void this.putImage(name, m.bytes);
         return true;
       }
+      case 'co-rebuild':
+        this.o.onRebuild?.();
+        return true;
     }
     return false;
+  }
+
+  /** Keep an image with the session; while filex cannot be reached it is tried again, and the change that shows it waits. */
+  private async putImage(name: string, bytes: ArrayBuffer): Promise<void> {
+    for (let i = 0; !this.stopped; i++) {
+      try {
+        await this.o.api.putBlob(mediaBlobName(name), bytes.slice(0));
+        this.toFrame({ t: 'co-media-stored', name, ok: true });
+        return;
+      } catch (e) {
+        const word = messageOf(e) || codeOf(e);
+        if (word === 'exists') {
+          // An earlier try arrived although its answer did not.
+          this.toFrame({ t: 'co-media-stored', name, ok: true });
+          return;
+        }
+        if ((!this.lost && !retriedRefusal(word)) || i >= IMAGE_TRIES) {
+          this.o.notice?.('image', `media/${name}: ${word}`);
+          break;
+        }
+      }
+      await this.sleep(IMAGE_WAIT_MS);
+    }
+    this.toFrame({ t: 'co-media-stored', name, ok: false });
   }
 
   /** A lease call to filex once the one before it is answered (`leasing`). */
@@ -305,7 +491,7 @@ export class Together {
 
   /** The latest cursor, at most every CURSOR_EVERY_MS. */
   private cursor(cursor: unknown): void {
-    if (this.stopped || !this.me.canEdit) return;
+    if (this.stopped || this.lost || !this.me.canEdit) return;
     this.cursorNext = { cursor };
     if (this.cursorTimer) return;
     const wait = Math.max(0, this.cursorAt + CURSOR_EVERY_MS - this.now());
@@ -313,7 +499,7 @@ export class Together {
       this.cursorTimer = null;
       const next = this.cursorNext;
       this.cursorNext = null;
-      if (!next || this.stopped) return;
+      if (!next || this.stopped || this.lost) return;
       this.cursorAt = this.now();
       this.o.api.cursor(next.cursor);
     }, wait);
@@ -335,20 +521,20 @@ export class Together {
 
   /** Nobody else who may write is in: this member's leaving leaves the unsaved changes to nobody. */
   get lastWriter(): boolean {
-    return lastWriter(this.save, this.me.client);
+    return lastWriter(this.save, this.client);
   }
 
   /** This member writes the ten-minute versions. */
   get saver(): boolean {
-    return saverOf(this.save) === this.me.client;
+    return saverOf(this.save) === this.client;
   }
 
   /** A ten-minute version is due, and it is this member's to write. */
   autosaveDue(): boolean {
-    return !this.stopped && autosaveDue(this.save, this.me.client, this.now() + this.clockSkew);
+    return !this.stopped && !this.lost && autosaveDue(this.save, this.client, this.now() + this.clockSkew);
   }
 
-  /** The session goes on: filex has not dropped this member. */
+  /** The session goes on (`away` too: this page is joining it again). */
   get active(): boolean {
     return !this.stopped;
   }
@@ -372,6 +558,7 @@ export class Together {
   /** Stop listening; nothing more goes to the editor page. */
   dispose(): void {
     this.stopped = true;
+    this.settleBack(false);
     if (this.cursorTimer) clearTimeout(this.cursorTimer);
     this.cursorTimer = null;
     for (const off of this.offs.splice(0)) off();
