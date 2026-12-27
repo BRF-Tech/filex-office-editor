@@ -356,6 +356,7 @@ async function open(relay: Relay, name: string): Promise<Person> {
       else if (x.t === 'co-lease-answer') session.leaseAnswer(x.id, x.granted);
       else if (x.t === 'co-refused') session.refused(x.kind, x.code);
       else if (x.t === 'co-away') session.away();
+      else if (x.t === 'co-line') session.line(x.up);
       else if (x.t === 'co-back') session.back(x.client);
       else if (x.t === 'co-keep') session.keep();
       else if (x.t === 'co-media-stored') session.mediaStored(x.name, x.ok);
@@ -479,6 +480,32 @@ describe('a connection cut for two minutes', () => {
     await pass(relay, 5);
     expect(a.ed.bridge.lockSnapshot()).toEqual({});
     expect(b.ed.bridge.lockSnapshot()).toEqual({});
+  });
+
+  it('a lock asked for once the connection is known to be lost is answered at once', async () => {
+    const relay = new Relay(new Clock());
+    const a = await open(relay, 'Ayse');
+    a.page.cut();
+    const early = a.ed.lockAnswers;
+    void a.ed.lock('p1');
+    await turns();
+    expect(a.ed.lockAnswers, 'the log may still answer').toBe(early);
+    a.t.line(false);
+    await turns();
+    expect(a.ed.lockAnswers).toBe(early + 1);
+    void a.ed.lock('p2');
+    await turns();
+    expect(a.ed.lockAnswers).toBe(early + 2);
+    a.page.mend();
+    a.t.line(true);
+    await pass(relay, 10);
+    expect(Object.keys(a.ed.bridge.lockSnapshot()).sort()).toEqual(['p1', 'p2']);
+    // With the connection the log answers again, not the table here.
+    a.page.cut();
+    const later = a.ed.lockAnswers;
+    void a.ed.lock('p3');
+    await turns();
+    expect(a.ed.lockAnswers).toBe(later);
   });
 
   it('twice in a row', async () => {

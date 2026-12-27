@@ -468,6 +468,9 @@ function onPortMessage(ev: MessageEvent): void {
     case 'co-away':
       if (session instanceof RelaySession) session.away();
       return;
+    case 'co-line':
+      if (session instanceof RelaySession) session.line(m.up === true);
+      return;
     case 'co-back':
       if (session instanceof RelaySession) session.back(String(m.client));
       return;

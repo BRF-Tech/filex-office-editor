@@ -127,6 +127,12 @@ export interface CoAway {
   t: 'co-away';
 }
 
+/** The connection to the session was lost, or is there again (filex 0.76; before co-away, which comes after 45 s). */
+export interface CoLine {
+  t: 'co-line';
+  up: boolean;
+}
+
 /** In the same session again, as a new member; the log goes on from the entry after the last one. */
 export interface CoBack {
   t: 'co-back';
@@ -189,6 +195,7 @@ export type ToFrame =
   | CoMediaStored
   | CoRefused
   | CoAway
+  | CoLine
   | CoBack
   | CoKeep;
 

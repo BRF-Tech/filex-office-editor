@@ -344,6 +344,11 @@ export class Together {
     this.o.onLost?.(l);
   }
 
+  /** The connection was lost, or is there again: the editor need not wait for what cannot be answered. */
+  line(up: boolean): void {
+    if (!this.stopped) this.toFrame({ t: 'co-line', up });
+  }
+
   /** The page closes without a connection: the editor hands over what it holds, and filex keeps it in the browser. */
   async keepUnsent(settled: () => Promise<void>): Promise<void> {
     this.toFrame({ t: 'co-keep' });

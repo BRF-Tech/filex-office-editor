@@ -407,6 +407,20 @@ export class OfficeBridge {
     if (this.asked.length > 0) this.answerLocks();
   }
 
+  /**
+   * The connection was lost, or is there again. Without it no lock request is
+   * answered, and the editor drops what is typed while it waits for one: it
+   * is answered from the table here at once.
+   */
+  onLine(up: boolean): void {
+    if (!up) {
+      this.stalled = true;
+      if (this.asked.length > 0) this.answerLocks();
+    } else if (this.asked.length === 0) {
+      this.stalled = false;
+    }
+  }
+
   /** In the same session again, as `client`; the entries missed come next. */
   onBack(client: string): void {
     this.mine.add(client);

@@ -50,6 +50,7 @@ export type RelayBridge = SessionBridge & {
   onCursor?(client: string, body: { cursor?: unknown }): void;
   onRefused?(kind: string, code: string): void;
   onAway?(): void;
+  onLine?(up: boolean): void;
   onBack?(client: string): void;
   keep?(): void;
 };
@@ -177,6 +178,11 @@ export class RelaySession {
   /** filex lost this page: nothing goes out until back(). */
   away(): void {
     if (!this.broken) this.bridge?.onAway?.();
+  }
+
+  /** The connection to the log was lost, or is there again. */
+  line(up: boolean): void {
+    if (!this.broken) this.bridge?.onLine?.(up);
   }
 
   /** In the same session again, as `client`; its entries go on after the last one read. */

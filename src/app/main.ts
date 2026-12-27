@@ -926,6 +926,7 @@ async function main(): Promise<void> {
   };
   api.onLine((up) => {
     app.offline = !up;
+    app.together?.line(up);
     if (!up) sayOffline();
     else if (!app.together?.away) sayBack();
   });
