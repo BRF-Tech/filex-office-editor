@@ -526,10 +526,14 @@ describe('a connection cut for two minutes', () => {
     await pass(relay, 5);
     void a.ed.lock('p2');
     await pass(relay, 115);
+    expect(Object.keys(a.ed.locks)).toContain('p2');
+    const before = a.ed.inbox.length;
     a.page.mend();
     a.t.line(true);
     await pass(relay, 10);
     expect(written(relay)).toEqual(['x']);
+    // It was told already; again, after it handed the lock over, it would undo what is typed next.
+    expect(a.ed.inbox.slice(before).filter((m) => m.type === 'getLock')).toEqual([]);
     expect(Object.keys(b.ed.bridge.lockSnapshot())).toEqual(['p2']);
     a.ed.write('y');
     await pass(relay, 5);

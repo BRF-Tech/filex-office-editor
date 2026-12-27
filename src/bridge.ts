@@ -191,6 +191,8 @@ interface AskedLock {
   at: number;
   /** Asked for while a batch was on its way. */
   after?: boolean;
+  /** The editor has its answer (from the table here), so the log's is not news to it. */
+  told?: boolean;
 }
 
 /** The keeper's ids. Its index is 0: the relay starts members at 1. */
@@ -476,7 +478,7 @@ export class OfficeBridge {
     }
     this.carried = [];
     this.asked = [];
-    if (blocks.length > 0) this.askLocks(blocks);
+    if (blocks.length > 0) this.askLocks(blocks, true);
     this.asked.push(...later);
     this.locksLater = later.length > 0;
   }
@@ -661,8 +663,8 @@ export class OfficeBridge {
     this.askLocks(Array.isArray(msg.block) ? (msg.block as LockBlock[]) : []);
   }
 
-  private askLocks(blocks: LockBlock[]): void {
-    this.asked.push({ blocks, key: JSON.stringify(blocks), at: this.now(), after: this.outstanding.length > 0 });
+  private askLocks(blocks: LockBlock[], told = false): void {
+    this.asked.push({ blocks, key: JSON.stringify(blocks), at: this.now(), after: this.outstanding.length > 0, told });
     const waits = this.away || this.returning;
     if (!waits) this.o.host.append({ kind: 'lock', body: { blocks } });
     if (waits || this.stalled) this.answerLocks();
@@ -682,6 +684,8 @@ export class OfficeBridge {
    * writing. The log's own answer follows when it comes.
    */
   private answerLocks(): void {
+    if (this.asked.every((a) => a.told)) return;
+    for (const a of this.asked) a.told = true;
     this.live({ type: 'getLock', locks: this.locks.preview(this.myId, this.asked) });
   }
 
@@ -931,15 +935,24 @@ export class OfficeBridge {
   /** getLock: the same rules on the same table everywhere; the answer goes to everybody who may write. */
   private applyLock(at: number, author: BridgeMember, b: LockBody): void {
     const table = this.locks.request(editorUserId(author.user, author.indexUser), b.blocks, at);
+    let told = false;
     if (this.isMine(author)) {
       const key = JSON.stringify(b.blocks);
       const i = this.asked.findIndex((a) => a.key === key);
-      if (i >= 0) this.asked.splice(i, 1);
+      if (i >= 0) told = this.asked.splice(i, 1)[0].told === true;
       this.stalled = false;
       if (this.asked.length === 0) {
         this.stopLockTimer?.();
         this.stopLockTimer = null;
       }
+    }
+    if (told) {
+      // The editor has used this lock since, and may have handed it over with
+      // a batch: told of it once more it would think it still holds it, and
+      // undo the next thing typed there. Only what others hold is news.
+      const others = Object.fromEntries(Object.entries(table).filter(([, l]) => l.user !== this.myId));
+      if (Object.keys(others).length > 0) this.live({ type: 'getLock', locks: others });
+      return;
     }
     if (this.isMine(author) || this.me.canEdit) this.live({ type: 'getLock', locks: table });
   }
