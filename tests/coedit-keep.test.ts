@@ -261,6 +261,9 @@ class Editor {
     }, 10_000);
     return Promise.resolve();
   }
+  get saving(): boolean {
+    return this.state === 'saving';
+  }
   ask(): void {
     if (this.state !== 'idle' || this.unsent.length === 0) return;
     this.state = 'asking';
@@ -506,6 +509,32 @@ describe('a connection cut for two minutes', () => {
     void a.ed.lock('p3');
     await turns();
     expect(a.ed.lockAnswers).toBe(later);
+  });
+
+  it('a lock asked for behind a batch that waits is held after the batch, which hands over the ones before it', async () => {
+    const relay = new Relay(new Clock());
+    const a = await open(relay, 'Ayse');
+    const b = await open(relay, 'Bora');
+    await a.ed.lock('p1');
+    await pass(relay, 1);
+    // The batch is on its way when the line goes.
+    a.ed.write('x');
+    for (let i = 0; i < 40 && a.ed.saving === false; i++) await Promise.resolve();
+    expect(a.ed.saving).toBe(true);
+    a.page.cut();
+    a.t.line(false);
+    await pass(relay, 5);
+    void a.ed.lock('p2');
+    await pass(relay, 115);
+    a.page.mend();
+    a.t.line(true);
+    await pass(relay, 10);
+    expect(written(relay)).toEqual(['x']);
+    expect(Object.keys(b.ed.bridge.lockSnapshot())).toEqual(['p2']);
+    a.ed.write('y');
+    await pass(relay, 5);
+    expect(written(relay)).toEqual(['x', 'y']);
+    expect(b.ed.bridge.lockSnapshot()).toEqual({});
   });
 
   it('twice in a row', async () => {

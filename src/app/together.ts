@@ -420,15 +420,21 @@ export class Together {
   /** A message of the editor page's about the session; false: not one of them. */
   fromFrame(m: FromFrame): boolean {
     switch (m.t) {
-      case 'co-append':
+      case 'co-append': {
         if (this.stopped) return true;
+        const as = this.client;
         this.o.api.append(m.append.kind, m.append.body).catch((e) => {
+          // A refusal to an earlier membership may come long after (filex waits
+          // up to half a minute between tries). The bridge sent that entry
+          // again as the new member: told now, it would send it once more.
+          if (this.client !== as) return;
           const code = messageOf(e) || codeOf(e) || 'failed';
           this.toFrame({ t: 'co-refused', kind: m.append.kind, code });
           // What the editor page sends again by itself is nobody's news.
           if (!this.lost && !retriedRefusal(code)) this.o.onRefused?.(m.append.kind, code);
         });
         return true;
+      }
       case 'co-lease':
         if (m.op === 'release') {
           if (!this.stopped) this.lease('release', m.seen).catch(() => {});

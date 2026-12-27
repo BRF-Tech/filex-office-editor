@@ -189,6 +189,8 @@ interface AskedLock {
   blocks: LockBlock[];
   key: string;
   at: number;
+  /** Asked for while a batch was on its way. */
+  after?: boolean;
 }
 
 /** The keeper's ids. Its index is 0: the relay starts members at 1. */
@@ -258,11 +260,15 @@ export class OfficeBridge {
   /** In the order the editor made them. */
   private outstanding: Outstanding[] = [];
   private asked: AskedLock[] = [];
+  /** Some of `asked` wait for the batch before them (askCarried). */
+  private locksLater = false;
   /** Locks of the last membership, to ask for again as the new one. */
   private carried: LockBlock[] = [];
   private stopLockTimer: (() => void) | null = null;
   /** The log does not answer: lock requests are answered from the table at once. */
   private stalled = false;
+  /** The host lost its connection (onLine). */
+  private offline = false;
   /** The page is closing and cannot reach the log (keep()). */
   private keeping = false;
   /** The parts of the batch before this one landed behind somebody else's changes. */
@@ -413,12 +419,19 @@ export class OfficeBridge {
    * is answered from the table here at once.
    */
   onLine(up: boolean): void {
+    this.offline = !up;
     if (!up) {
       this.stalled = true;
       if (this.asked.length > 0) this.answerLocks();
-    } else if (this.asked.length === 0) {
-      this.stalled = false;
+    } else {
+      if (this.asked.length === 0) this.stalled = false;
+      this.askAgain();
     }
+  }
+
+  /** The log cannot be reached now: what the editor hands over waits. */
+  get waiting(): boolean {
+    return this.offline || this.away || this.returning;
   }
 
   /** In the same session again, as `client`; the entries missed come next. */
@@ -434,14 +447,28 @@ export class OfficeBridge {
     this.returning = false;
     this.stalled = false;
     this.askCarried();
+    this.askAgain();
     this.resend();
   }
 
+  /** An editor that waited for the lease over a cut asks again: what it knew of the log then may be behind. */
+  private askAgain(): void {
+    if (this.awaitingLease && !this.waiting) this.answerLease(false);
+  }
+
+  /**
+   * Ask again, once each. A batch on its way hands over every lock its author
+   * holds when it is placed, so the locks asked for after it was made
+   * (`after`) are asked for after it too.
+   */
   private askCarried(): void {
     if (this.away || this.returning) return;
+    const batch = this.outstanding.some((w) => w.state === 'lost');
     const seen = new Set<string>();
     const blocks: LockBlock[] = [];
-    for (const b of [...this.carried, ...this.asked.flatMap((a) => a.blocks)]) {
+    const later = batch ? this.asked.filter((a) => a.after) : [];
+    const now = this.asked.filter((a) => !later.includes(a));
+    for (const b of [...this.carried, ...now.flatMap((a) => a.blocks)]) {
       const k = JSON.stringify(b);
       if (seen.has(k)) continue;
       seen.add(k);
@@ -450,6 +477,8 @@ export class OfficeBridge {
     this.carried = [];
     this.asked = [];
     if (blocks.length > 0) this.askLocks(blocks);
+    this.asked.push(...later);
+    this.locksLater = later.length > 0;
   }
 
   /**
@@ -633,7 +662,7 @@ export class OfficeBridge {
   }
 
   private askLocks(blocks: LockBlock[]): void {
-    this.asked.push({ blocks, key: JSON.stringify(blocks), at: this.now() });
+    this.asked.push({ blocks, key: JSON.stringify(blocks), at: this.now(), after: this.outstanding.length > 0 });
     const waits = this.away || this.returning;
     if (!waits) this.o.host.append({ kind: 'lock', body: { blocks } });
     if (waits || this.stalled) this.answerLocks();
@@ -681,8 +710,8 @@ export class OfficeBridge {
       this.send({ type: 'saveLock', saveLock: true });
       return;
     }
-    if (this.keeping || this.away || this.returning) {
-      this.send({ type: 'saveLock', saveLock: !this.keeping });
+    if (this.keeping) {
+      this.send({ type: 'saveLock', saveLock: false });
       return;
     }
     this.awaitingLease = true;
@@ -691,7 +720,9 @@ export class OfficeBridge {
       this.stopLeaseTimer = null;
       if (this.awaitingLease) this.answerLease(false);
     }, LEASE_WAIT_MS);
-    this.askLease();
+    // Without a connection the answer is no, and an editor told so asks again
+    // at once, for as long as it takes: it is left waiting instead.
+    if (!this.waiting) this.askLease();
   }
 
   private onSaveChanges(msg: EditorMessage): void {
@@ -868,6 +899,7 @@ export class OfficeBridge {
       if (mine) {
         this.send({ type: 'unSaveLock', index: changesIndex, time, syncChangesIndex: total });
         this.o.host.lease('release', seq);
+        if (this.locksLater && this.outstanding.length === 0) this.askCarried();
         return;
       }
       this.live({

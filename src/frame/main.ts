@@ -44,6 +44,7 @@ import { holdScripts } from './hold';
 import { keepImagesInPage, uploadAnswer } from './images';
 import { keepLiveViewing, webAppsChoseFast } from './live-viewer';
 import { LoadedFonts, watchRequests } from './requests';
+import { LockRequests } from './ask-lock';
 import { SaveRetry } from './save-retry';
 import { KeptStorage } from './storage';
 import { serveTemplatesAsTxt } from './text';
@@ -109,6 +110,7 @@ function notice(what: string, detail?: unknown): void {
 // ---------------------------------------------------------------------------
 
 const saveRetry = new SaveRetry();
+const lockRequests = new LockRequests(() => bridge?.waiting === true);
 
 // The editor's settings: what it writes goes to the app page to keep
 // (settings.ts); what was kept comes in as the app page's first word, and
@@ -157,6 +159,7 @@ const socketPort = new BridgeSocketPort(() => ({
   connect: () => {
     phase('socket');
     saveRetry.attach(editorApi());
+    if (!lockRequests.attach(editorApi())) notice('lock-requests', 'not found in this build');
     keepLiveViewing(editorApi(), () => webAppsChoseFast(win as Record<string, unknown>, kind));
     keepImagesInPage(win.AscCommon as Parameters<typeof keepImagesInPage>[0], imageInserted);
     connected = true;
@@ -235,6 +238,7 @@ function begin(): void {
     onCursor: (client, body) => b.onCursor(client, body),
     onRefused: (what, code) => b.onRefused(what, code),
     onAway: () => b.onAway(),
+    onLine: (up) => b.onLine(up),
     onBack: (client) => b.onBack(client),
     keep: () => b.keep(),
     start: () => b.start(),
@@ -470,6 +474,7 @@ function onPortMessage(ev: MessageEvent): void {
       return;
     case 'co-line':
       if (session instanceof RelaySession) session.line(m.up === true);
+      if (m.up !== true) lockRequests.release();
       return;
     case 'co-back':
       if (session instanceof RelaySession) session.back(String(m.client));
