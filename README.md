@@ -295,6 +295,11 @@ on the editor page, `src/coedit.ts` for what both derive from the log):
   would refuse it. filex does not let a watcher start a session (its
   starter chooses the base): with nobody editing, the document opens as it
   is.
+- **On a phone** the reading view follows too (filex 0.76), also for a person
+  who may write: it joins with `watch: true`, so nobody leaves the saving to
+  a page that never saves. With nobody editing it opens the last save and
+  looks for a session every 15 seconds. "Edit" joins as a writer, "Reading
+  view" saves and follows again ([On a phone](#on-a-phone)).
 - **A lost connection.** The editor stays open and the person goes on
   typing; the app says that what they type is not shared yet. filex drops a
   member whose page was unreachable for 45 s (`coedit.dropped` `gone`): the
@@ -324,9 +329,8 @@ on the editor page, `src/coedit.ts` for what both derive from the log):
   waits on a member whose editor never started.
 - **Alone, as before**, wherever filex offers no editing together: an older
   filex (`unknown_method`), no `files:co-edit` grant, a vault, a document
-  nobody is editing opened by a person who may only read it - and on a
-  phone's reading view (ONLYOFFICE's phone app only reads; "Edit" joins the
-  session, "Reading view" saves and leaves it). In an end-to-end encrypted
+  nobody is editing opened by a person who may only read it. In an
+  end-to-end encrypted
   folder (filex 0.56, the `encrypted_folders` grant) the session is the
   same, its key sealed with the folder key in the members' browsers.
 
@@ -1294,7 +1298,7 @@ measured in the browser before it was written:
 | The presentation themes | the editor loads `sdkjs/slide/themes//themes.js`; nginx merges the two slashes, filex refuses an empty path segment | `src/frame/themes-path.ts`: the editor is given its themes folder without the trailing slash |
 | Save while the editor hands over its changes | the editor's Save does nothing while a hand-over runs, and keeps nothing for later (sdkjs `asc_Save`); a Ctrl+S right after typing was lost | `src/frame/save-retry.ts`: the Save is kept until the editor has started it, and asked again when the editor is free; from 10.0 under each key the editor has it by (`asc_Save` and its renamed one, which the editor's own Ctrl+S calls) |
 | Writing on without a connection (editing together) | the editor puts a lock request aside while a batch of its changes has no answer, and drops every key typed while it waits for a lock; a cut in the middle of a batch left it deaf until the connection was back | `src/frame/ask-lock.ts`: while there is no connection the requests go to the bridge at once, which answers from its own table; the batch goes on waiting, so what is typed stays with the editor, which moves it past the others' changes later |
-| A reader following the others' changes (editing together) | the Document Server's license turns on the live viewer, which applies the changes as they land in fast co-editing; ONLYOFFICE 10.0's text editor turns fast co-editing off when it sets view mode (the review display "Original") | `src/frame/live-viewer.ts`: after the editor sets view mode, web-apps' choice of fast co-editing is made again - for a reader, web-apps makes it only for the live viewer |
+| A reader following the others' changes (editing together) | the Document Server's license turns on the live viewer, which applies the changes as they land in fast co-editing; ONLYOFFICE 10.0's text editor turns fast co-editing off when it sets view mode (the review display "Original") | `src/frame/live-viewer.ts`: after the editor sets view mode, web-apps' choice of fast co-editing is made again - for a reader, web-apps makes it only for the live viewer. The phone apps choose the live viewer only where they can edit, which the open-source build never can: they turn fast co-editing off and leave the timer the viewer applies changes on at 0. While the document is open in a session, both stay on (`followOnPhone`) |
 | Inserting a picture from the computer | the editor uploads it to the Document Server | `src/frame/images.ts`: the picture stays in the page as a `blob:` address under a new `media/` name, and goes into the next save like every other picture; from 10.0 the upload request itself is answered as the Document Server answers it (`src/frame/requests.ts`), and the editor registers the picture |
 | Download as and Print | the editor posts the document to the Document Server, which converts it and answers with an address | `src/frame/export.ts`: the editor's last step (`_downloadAsUsingServer`) goes to the app page instead, with the document, its pictures and - for PDF - the pages the editor drew and the font files it holds (read through `getFontStream`: a font the engine has taken in is only a pointer into its memory in `g_fonts_streams`, and a PDF made from those came out in a single face); the editor waits as it would for the server. The File menu's Download as lists only what x2t writes here. From 10.0 the step is found by what `downloadAs` does, and the fonts are the font files the editor fetched, read again from the package (`src/frame/requests.ts`) |
 | sdkjs's renamed internals (10.0) | ONLYOFFICE Docs 10.0 builds sdkjs with property renaming: only what it exports by a quoted name keeps its name (word's `sdk-all.js` went from 28.9 MB to 9.4 MB). `baseEditorsApi`, `_downloadAsUsingServer`, `g_oDocumentUrls`, `UploadImageFiles`, `c_oAscEncodings` and `g_font_files`, which the rows above used, are in none of 10.0.0.169's files | `src/frame/sdk.ts`: each is found by its 9.4 name first, then by what it is - the server step as the last call of the method that builds the `{c: "save"}` command (at the end of the method, or of the block word runs it in), the end of the editor's wait (`sync_EndAction`, renamed in the spreadsheet and presentation builds) as the method that sends `asc_onEndAction`, the register of the document's files by a file this page handed the editor, the encodings by their shape; what is not found is refused and said, not guessed at |
@@ -1331,6 +1335,10 @@ opens them in view mode, and for editing:
   32 % and the tab names disappear in the compact header, so neither is
   used). The document goes over as it is; nothing was changed in the phone
   app.
+- **The reading view follows** a session somebody else is in (filex 0.76):
+  what they write shows as it lands, in documents, workbooks and
+  presentations, and a new folder key takes the open document into the new
+  session once the person typed the folder's new password.
 - **"Reading view"** goes back: changes are saved first (a new version, as
   with Save), then the editor's document is converted through x2t again and
   the phone app opens it.

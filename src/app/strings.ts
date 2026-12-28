@@ -65,6 +65,8 @@ export interface Strings {
   passwordNeeded: string;
   /** The connection to filex is lost; the editor goes on. */
   offline: string;
+  /** The same, for a page that only follows the others. */
+  offlineReading: string;
   /** It is back, and what was written meanwhile is with the others. */
   backOnline: string;
   /** A save that has to wait for the connection. */
@@ -145,6 +147,7 @@ export const STRINGS: Record<UiLang, Strings> = {
     passwordCancel: 'Cancel',
     passwordNeeded: 'the document is protected with a password',
     offline: 'No connection. You can go on writing; the others get your changes when it is back.',
+    offlineReading: "No connection. The others' changes show again when it is back.",
     backOnline: 'The connection is back. Your changes are on their way to the others.',
     saveWaits: 'There is no connection, so the document was not saved. Your changes are still here and are sent when it is back.',
     keptForLater: 'There is no connection. Your last changes are kept in this browser and offered when you open the document here again.',
@@ -200,6 +203,7 @@ export const STRINGS: Record<UiLang, Strings> = {
     passwordCancel: 'Vazgeç',
     passwordNeeded: 'belge parolayla korunuyor',
     offline: 'Bağlantı yok. Yazmaya devam edebilirsiniz; bağlantı gelince değişiklikleriniz diğerlerine ulaşır.',
+    offlineReading: 'Bağlantı yok. Bağlantı gelince diğerlerinin değişiklikleri yeniden görünür.',
     backOnline: 'Bağlantı geri geldi. Değişiklikleriniz diğerlerine gönderiliyor.',
     saveWaits: 'Bağlantı olmadığı için belge kaydedilmedi. Değişiklikleriniz hâlâ burada, bağlantı gelince gönderilecek.',
     keptForLater: 'Bağlantı yok. Son değişiklikleriniz bu tarayıcıda tutuluyor ve belgeyi burada yeniden açtığınızda size sunulacak.',

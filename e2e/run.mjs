@@ -67,6 +67,13 @@
 //     "unsaved changes" while the other may save, and when one leaves the
 //     other counts one again; a document x2t stops on, opened together,
 //     stays "failed" and its member leaves the session (togetherRun);
+//   - a phone's reading view follows, once per engine (filex 0.76, in an
+//     encrypted folder): it opens with nobody editing, shows what somebody
+//     writes on a computer once they begin, and is no writer in the log; the
+//     folder gets a new key while both have the document open, both go on in
+//     the new session with nothing lost and no document closed; "Edit" on
+//     the phone joins as a writer, "Reading view" follows again; the server
+//     holds only ciphertext (followRun);
 //   - "About this editor", the notice ONLYOFFICE's terms ask for (src/app/about.ts):
 //     at every opening above, the button in the corner of the editor - shown,
 //     named, its colours apart enough, over no control of the editor's (on a
@@ -82,7 +89,7 @@
 // chromium firefox webkit), node scripts/build-app.mjs and
 // node e2e/make-docs.mjs. Writes dist/e2e-report.json; exit 1 on a failure.
 //
-//   node e2e/run.mjs [--engines chromium,firefox,webkit] [--docs blank.docx,...] [--shots] [--keep] [--no-settings] [--no-phone] [--no-formula] [--no-pictures] [--no-csv-dates] [--no-stop] [--no-encrypted] [--no-together] [--no-about]
+//   node e2e/run.mjs [--engines chromium,firefox,webkit] [--docs blank.docx,...] [--shots] [--keep] [--no-settings] [--no-phone] [--no-formula] [--no-pictures] [--no-csv-dates] [--no-stop] [--no-encrypted] [--no-together] [--no-follow] [--no-about]
 
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -141,6 +148,7 @@ function args(argv) {
     stop: true,
     encrypted: true,
     together: true,
+    follow: true,
     about: true,
     frameAncestors: process.env.FX_FRAME_ANCESTORS === 'star',
   };
@@ -158,6 +166,7 @@ function args(argv) {
     else if (a === '--no-stop') o.stop = false;
     else if (a === '--no-encrypted') o.encrypted = false;
     else if (a === '--no-together') o.together = false;
+    else if (a === '--no-follow') o.follow = false;
     else if (a === '--no-about') o.about = false;
     else throw new Error(`unknown argument ${a}`);
   }
@@ -224,8 +233,8 @@ async function people(page, ext) {
  * what web-apps set the editor to (Main's appOptions and its co-editing
  * setting: asc_setViewMode, asc_SetFastCollaborative).
  */
-async function viewerFacts(page) {
-  return editorFrame(page).evaluate(() => {
+async function viewerFacts(page, frame = editorFrame(page)) {
+  return frame.evaluate(() => {
     const api = (window.Asc && window.Asc.editor) || window.editor;
     let text = '';
     let error;
@@ -1756,6 +1765,111 @@ async function togetherRun(browser, server, engine, o) {
   return r;
 }
 
+/**
+ * Once per engine, a phone and a computer on one document of an encrypted
+ * folder, both of people who may write it: what the phone's reading view
+ * shows, across the beginning of a session, a new folder key and "Edit".
+ */
+async function followRun(browser, server, engine) {
+  const doc = 'tr.docx';
+  const room = `follow-${engine}`;
+  const r = { engine, doc: `${doc} (a phone follows)`, ok: false, steps: [], problems: [], notes: [] };
+  const t0 = Date.now();
+  const step = (name, extra) => r.steps.push({ name, ms: Date.now() - t0, ...(extra ?? {}) });
+  const url = (who, uname) => `${server.origin}/?doc=${doc}&locale=tr&enc=folder&tag=${engine}-fo-${who}&co=${room}&who=${who}&uname=${encodeURIComponent(uname)}`;
+  const phone = await phoneContext(browser, engine);
+  const desk = await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: 'light' });
+  const sent = [];
+  const text = async (page) => {
+    const f = editorFrame(page) ?? phoneFrame(page);
+    return f ? (await viewerFacts(page, f).catch(() => ({ text: '' }))).text : '';
+  };
+  const shows = (page, words, what, ms = 45_000) => until(what, async () => (await text(page)).includes(words), ms).catch(async (e) => {
+    throw new Error(`${e?.message ?? e}; it reads ${JSON.stringify((await text(page)).slice(-200))}`);
+  });
+  /** So many lines typed so far, each once. */
+  const lines = (page, n, what, ms = 45_000) => until(what, async () => (await text(page)).split(TYPED).length === n + 1, ms).catch(async (e) => {
+    throw new Error(`${e?.message ?? e}; it reads ${JSON.stringify((await text(page)).slice(-200))}`);
+  });
+  const member = (name) => server.relay.snapshot(room)?.members.find((m) => m.name === name);
+  try {
+    const z = await phone.newPage();
+    const a = await desk.newPage();
+    for (const page of [z, a]) page.on('request', (q) => sent.push(q));
+    await z.goto(url('z', 'Zeynep Kaya'));
+    await viewReady(z, 'reader');
+    if (server.relay.snapshot(room)) r.problems.push('the reading view started a session');
+    step('the phone opened, nobody editing');
+
+    await a.goto(url('a', 'Ayşe Yılmaz'));
+    await viewReady(a, 'editor');
+    await sleep(800);
+    await typeInto(a, 'docx');
+    await shows(z, TYPED, 'the phone to show what Ayşe typed');
+    step('the phone found the session');
+    // In the session by now: this one has to land in the open document.
+    await typeInto(a, 'docx');
+    await lines(z, 2, 'the phone to show a change as it lands');
+    step('the phone follows');
+    if (member('Zeynep Kaya')?.canEdit !== false) r.problems.push('the reading view is a writer in the session');
+    if (await z.evaluate(() => window.__fx.dirty)) r.problems.push('filex says "unsaved changes" on the phone');
+
+    // A new folder key: announced, the document sealed again, the session over.
+    const first = server.relay.snapshot(room).id;
+    const count = server.saves.length;
+    server.relay.announceRekey(room, Date.now() + 10_000);
+    await until('the save before the new key', () => server.saves.length > count, 30_000);
+    await sleep(500);
+    await a.evaluate(() => window.__fx.rekey('second'));
+    server.relay.rekey(room, 'second');
+    await until('both to be in the new session', () => {
+      const s = server.relay.snapshot(room);
+      return s && s.id !== first && s.members.length === 2;
+    }, 60_000);
+    await viewReady(a, 'editor');
+    await viewReady(z, 'reader');
+    await shows(z, TYPED, 'the phone to show the document after the new key');
+    await shows(a, TYPED, "Ayşe's editor to show the document after the new key");
+    await a.bringToFront();
+    await sleep(1500);
+    await typeInto(a, 'docx');
+    await lines(z, 3, 'the phone to show what came after the new key');
+    step('both in the new session');
+
+    // "Edit" on the phone: a writer; "Reading view": follows again.
+    await z.bringToFront();
+    await appFrame(z).locator('#fx-switch').click();
+    await viewReady(z, 'editor');
+    await until('the phone to be a writer', () => member('Zeynep Kaya')?.canEdit === true, 20_000);
+    await sleep(1500);
+    await typeInto(z, 'docx');
+    await lines(a, 4, "Ayşe's editor to show what the phone wrote");
+    step('the phone edits');
+    await appFrame(z).locator('#fx-switch').click();
+    await viewReady(z, 'reader');
+    await until('the phone to follow again', () => member('Zeynep Kaya')?.canEdit === false, 20_000);
+    await lines(z, 4, 'the reading view to show all of it');
+    step('the phone reads again');
+
+    const held = server.relay.stored(room);
+    if (!held || held.subarray(0, 8).toString('latin1') !== 'filexe2e') r.problems.push('the server does not hold ciphertext');
+    for (const q of sent) {
+      const b = q.postDataBuffer();
+      if (/\/__(save|co\/file)/.test(q.url()) && b && b[0] === 0x50 && b[1] === 0x4b) r.problems.push(`${q.url()} carried a document in the clear`);
+    }
+  } catch (e) {
+    r.problems.push(String(e?.message ?? e).slice(0, 500));
+    for (const c of [phone, desk]) for (const p of c.pages()) {
+      mkdirSync(path.join(DIST, 'e2e-shots'), { recursive: true });
+      await p.screenshot({ path: path.join(DIST, 'e2e-shots', `${engine}-follow-${c === phone ? 'phone' : 'desk'}-FAILED.png`) }).catch(() => {});
+    }
+  }
+  r.ok = r.problems.length === 0;
+  await phone.close();
+  await desk.close();
+  return r;
+}
+
 async function shots(browser, server, engine) {
   const out = [];
   for (const [w, h] of [
@@ -1868,6 +1982,11 @@ async function main() {
       }
       if (o.together) {
         const r = await togetherRun(browser, server, engine, o);
+        report.results.push(r);
+        console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${r.doc}${why(r)}`);
+      }
+      if (o.follow) {
+        const r = await followRun(browser, server, engine);
         report.results.push(r);
         console.log(`${r.ok ? 'ok  ' : 'FAIL'} ${engine} ${r.doc}${why(r)}`);
       }

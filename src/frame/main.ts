@@ -42,7 +42,7 @@ import { BridgeSocketPort, createSocketIo, installSocketIo } from '../shim';
 import { keepPicturesLocal, loadedFonts, retry, takeOverDownloads, trimDownloadFormats, type ExportJob } from './export';
 import { holdScripts } from './hold';
 import { keepImagesInPage, uploadAnswer } from './images';
-import { keepLiveViewing, webAppsChoseFast } from './live-viewer';
+import { followOnPhone, keepLiveViewing, webAppsChoseFast } from './live-viewer';
 import { LoadedFonts, watchRequests } from './requests';
 import { LockRequests } from './ask-lock';
 import { SaveRetry } from './save-retry';
@@ -159,12 +159,16 @@ function documentRegistry(): ReturnType<typeof findDocumentUrls> {
   return urlRegistry;
 }
 
+/** The document is open in a session. */
+const following = (): boolean => !!doc?.together;
+
 const socketPort = new BridgeSocketPort(() => ({
   connect: () => {
     phase('socket');
     saveRetry.attach(editorApi());
     if (!lockRequests.attach(editorApi())) notice('lock-requests', 'not found in this build');
-    keepLiveViewing(editorApi(), () => webAppsChoseFast(win as Record<string, unknown>, kind));
+    if (phoneApp) followOnPhone(editorApi(), following);
+    keepLiveViewing(editorApi(), () => (phoneApp ? following() : webAppsChoseFast(win as Record<string, unknown>, kind)));
     keepImagesInPage(win.AscCommon as Parameters<typeof keepImagesInPage>[0], imageInserted);
     connected = true;
     if (bridge) bridge.connect();

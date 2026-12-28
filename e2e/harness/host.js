@@ -33,7 +33,10 @@
 // AppFrame does - through the harness's relay (relay.mjs), which two browser
 // contexts share - and a save that carries `through` goes into the session's
 // log. filex seals the entries; nothing here does, because the app never
-// sees that. Without ?co the coedit.* methods are unknown_method, as in
+// sees that. With enc=folder too, the pages of a room share the document as
+// stored (ciphertext, /__co/file) and the folder key, which they make of a
+// word: relay.mjs rekey() ends the session and names the next word, as a
+// folder's new password does. Without ?co the coedit.* methods are unknown_method, as in
 // filex 0.55 and older, and the app edits alone.
 'use strict';
 
@@ -79,7 +82,13 @@
   /** The document as "the server" holds it now: ciphertext. */
   let held = null;
 
+  /** The folder's password, in a room. */
+  let word = 'first';
   async function e2eKey() {
+    if (!folderKey && room) {
+      const raw = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${room}:${word}`));
+      folderKey = await crypto.subtle.importKey('raw', raw, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
+    }
     if (!folderKey) folderKey = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
     return folderKey;
   }
@@ -114,8 +123,26 @@
     return crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(69, 81) }, dek, b.slice(97));
   }
 
+  /** The room's document as stored; the first page to ask puts it there. */
+  async function roomFile(bytes) {
+    const at = `/__co/file?room=${encodeURIComponent(room)}`;
+    if (bytes) return void (await fetch(at, { method: 'PUT', body: bytes }));
+    const res = await fetch(at);
+    if (!/octet-stream/.test(res.headers.get('Content-Type') || '')) return null;
+    return res.arrayBuffer();
+  }
+
+  /** The folder gets a new password: the document is sealed again with its key. */
+  fx.rekey = async function (next) {
+    const plain = await e2eOpen(await roomFile());
+    word = next;
+    folderKey = null;
+    await roomFile(await e2eSeal(plain));
+  };
+
   /** What the measurement reads back: the document "the server" holds, decrypted with the folder key (base64), and its first bytes as stored. */
   fx.heldDocument = async function () {
+    if (room) held = await roomFile();
     if (!held) return null;
     const plain = new Uint8Array(await e2eOpen(held));
     let s = '';
@@ -144,10 +171,12 @@
   async function read(id) {
     if (enc === '055') return fail(id, 'failed', 'encrypted');
     if (enc === 'folder') {
+      if (room) held = await roomFile();
       if (!held) {
         const first = await fetch(`/__doc/${encodeURIComponent(name)}`);
         if (!first.ok) return fail(id, 'not_found');
         held = await e2eSeal(await first.arrayBuffer());
+        if (room) await roomFile(held);
       }
       // Decrypted here, transferred to the app: filex 0.56's AppFrame.
       const plain = await e2eOpen(held);
@@ -170,9 +199,12 @@
       // Encrypted here: the server receives and keeps only the ciphertext.
       const plain = ArrayBuffer.isView(data) ? data : new Uint8Array(data);
       const sealed = await e2eSeal(plain);
-      const res = await fetch(`/__save?name=${encodeURIComponent(name)}&tag=${encodeURIComponent(tag)}&enc=1`, { method: 'POST', body: sealed });
+      let at = `/__save?name=${encodeURIComponent(name)}&tag=${encodeURIComponent(tag)}&enc=1`;
+      if (room && co.client && typeof params.through === 'number') at += `&room=${encodeURIComponent(room)}&client=${encodeURIComponent(co.client)}&through=${params.through}`;
+      const res = await fetch(at, { method: 'POST', body: sealed });
       const r = await res.json();
       held = sealed;
+      if (room) await roomFile(held);
       fx.saves.push({ size: r.size, at: Date.now(), encrypted: true });
       return reply(id, { saved: true, size: plain.byteLength });
     }
@@ -258,7 +290,7 @@
         // filex waits for the base the starter has not put yet (about 20 s).
         const end = Date.now() + 20000;
         for (;;) {
-          const res = await fetch(`/__co/join?room=${encodeURIComponent(room)}&who=${encodeURIComponent(who)}&name=${encodeURIComponent(personName)}${readOnly ? '&ro=1' : ''}`, { method: 'POST' });
+          const res = await fetch(`/__co/join?room=${encodeURIComponent(room)}&who=${encodeURIComponent(who)}&name=${encodeURIComponent(personName)}${readOnly ? '&ro=1' : ''}${params && params.watch ? '&watch=1' : ''}`, { method: 'POST' });
           if (res.status === 409 && Date.now() < end) {
             // Only a session whose base is not there yet is asked again.
             const why = await res.clone().json().catch(() => ({}));
@@ -289,6 +321,14 @@
           if (v.type === 'entry') {
             fx.co.entries++;
             port.postMessage({ event: 'coedit.entry', data: v.entry });
+          } else if (v.type === 'rekey') {
+            port.postMessage({ event: 'coedit.rekey', data: { untilMs: v.untilMs } });
+          } else if (v.type === 'gone') {
+            es.close();
+            // filex's page has asked for the new password by the time the app is back.
+            word = v.key;
+            folderKey = null;
+            port.postMessage({ event: 'coedit.dropped', data: { from: fx.co.entries, reason: 'gone', why: v.why } });
           } else if (v.type === 'cursor') {
             fx.co.cursors++;
             port.postMessage({ event: 'coedit.cursor', data: { client: v.client, cursor: v.cursor } });

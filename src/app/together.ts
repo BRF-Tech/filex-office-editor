@@ -104,7 +104,9 @@ export async function joinSession(
   extra?: CoEditJoinExtra,
 ): Promise<JoinOutcome> {
   let last: unknown = null;
-  for (let i = 0; i < JOIN_TRIES; i++) {
+  // Whoever only follows does not wait for a starter that takes long: it looks again later (look-in.ts).
+  const tries = extra?.watch ? 1 : JOIN_TRIES;
+  for (let i = 0; i < tries; i++) {
     try {
       const hello = await api.join(0, extra);
       if (!hello || typeof hello.session !== 'string' || !hello.me || typeof hello.me.client !== 'string') {
@@ -115,7 +117,7 @@ export async function joinSession(
       last = e;
       // The member that started the session has not put the base yet: filex
       // waited for it already; try again a little later.
-      if (codeOf(e) === 'unavailable' && messageOf(e) === 'not_ready' && i < JOIN_TRIES - 1) {
+      if (codeOf(e) === 'unavailable' && messageOf(e) === 'not_ready' && i < tries - 1) {
         await sleep(2000);
         continue;
       }
@@ -167,6 +169,8 @@ export class Together {
   private lastSeq = 0;
   private lost = false;
   private coming = false;
+  /** A join on its way (comeBack). */
+  private joining: Promise<unknown> | null = null;
   private backWaiters: ((ok: boolean) => void)[] = [];
   private toFrame: (m: ToFrame, transfer?: Transferable[]) => void = () => {};
   private readonly offs: (() => void)[] = [];
@@ -289,10 +293,14 @@ export class Together {
       for (let i = 0; this.lost && !this.stopped; i++) {
         let hello: CoEditHello;
         try {
-          hello = await this.o.api.join(0, { ...this.o.joinExtra, resume: true });
+          const asked = this.o.api.join(0, { ...this.o.joinExtra, resume: true });
+          this.joining = asked.catch(() => {});
+          hello = await asked;
         } catch (e) {
           if (this.stopped) return;
-          const lost = lostBy(e, dropped);
+          // Nobody is back in it yet (a new folder key ends the session for
+          // everybody): whoever only follows waits, with the document open.
+          const lost = !this.me.canEdit && messageOf(e) === 'nothing_to_watch' ? null : lostBy(e, dropped);
           if (lost) {
             this.end(lost);
             return;
@@ -563,7 +571,10 @@ export class Together {
   async leave(): Promise<void> {
     const was = this.stopped;
     this.dispose();
-    if (!was) await this.o.api.leave().catch(() => {});
+    if (was) return;
+    // Its answer would end the membership this page takes next.
+    await this.joining;
+    await this.o.api.leave().catch(() => {});
   }
 
   /** Stop listening; nothing more goes to the editor page. */

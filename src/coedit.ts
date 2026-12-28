@@ -76,6 +76,8 @@ export interface CoEditJoinExtra {
   resume?: boolean;
   /** Not in while another program has the file open (`coedit_locked`). */
   lock?: boolean;
+  /** Only to follow, although the person may write the file: no writer, and no session started for it (filex 0.76). */
+  watch?: boolean;
 }
 
 /** The base document's name among the session's blobs. */

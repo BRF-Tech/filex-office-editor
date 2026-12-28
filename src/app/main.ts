@@ -48,7 +48,7 @@
 
 import { connect, FilexError, type FilexApp } from '@brftech/filex-app-ui';
 
-import type { CoEditDropped, CoEditHello } from '../coedit';
+import type { CoEditDropped, CoEditHello, CoEditJoinExtra } from '../coedit';
 
 import { exportFormat, exportName } from '../formats';
 import {
@@ -69,6 +69,7 @@ import { legalParts } from './about';
 import { coeditApi } from './coedit-client';
 import { openOptions, saveExtra, saveOptions, saveTarget, wantsPassword, withLcid, type OpenedDocument } from './document';
 import { STRINGS, type LegalFacts, type Strings } from './strings';
+import { LOOK_EVERY_MS, LookIn, follows } from './look-in';
 import { mayReopen } from './reopen-pause';
 import { saveUntil } from './save-until';
 import { Together, joinSession, type Lost } from './together';
@@ -913,7 +914,10 @@ async function main(): Promise<void> {
   let onDropped: (d: CoEditDropped) => void = () => {};
   let onLost: (l: Lost) => void = () => {};
   let onRebuild: () => void = () => {};
-  const joinExtra = canEdit ? { lock: true } : undefined;
+  /** The phone's reading view only follows: a writer's place is for a page that saves. */
+  const joinExtra = (view: View): CoEditJoinExtra | undefined => (view === 'reader' ? { watch: true } : canEdit ? { lock: true } : undefined);
+  /** Whether this page shows the document for reading only, as far as the session goes. */
+  const onlyFollows = (view: View): boolean => view === 'reader' || !canEdit;
 
   // A short cut is nobody's news; a longer one is said once, and its end.
   let offlineTimer: ReturnType<typeof setTimeout> | null = null;
@@ -924,13 +928,13 @@ async function main(): Promise<void> {
       offlineTimer = null;
       if (!app.together?.active || app.readingOnly) return;
       saidOffline = true;
-      fx.toast(t.offline, 'warning');
+      fx.toast(onlyFollows(app.view) ? t.offlineReading : t.offline, 'warning');
     }, OFFLINE_SAY_MS);
   };
   const sayBack = (): void => {
     if (offlineTimer) clearTimeout(offlineTimer);
     offlineTimer = null;
-    if (saidOffline && app.together?.active) fx.toast(t.backOnline, 'info');
+    if (saidOffline && app.together?.active && !onlyFollows(app.view)) fx.toast(t.backOnline, 'info');
     saidOffline = false;
   };
   api.onLine((up) => {
@@ -941,17 +945,34 @@ async function main(): Promise<void> {
   });
   api.onRekey((until) => void app.beforeRekey(until));
 
+  /** A reading view that found nobody editing looks again (look-in.ts). */
+  const lookIn = new LookIn({
+    join: () => joinSession(api, undefined, joinExtra(app.view)),
+    leave: () => api.leave(),
+    wanted: () => canTogether && editor !== null && !switching && !app.together && onlyFollows(app.view) && document.visibilityState !== 'hidden',
+    found: (hello) =>
+      void reopen(app.view, false, hello).then((ok) => {
+        if (!ok && !app.together) void api.leave().catch(() => {});
+      }),
+  });
+
   /** Join the document's session; null: the editor runs alone (filex offers none here, or it failed - then said). */
-  const joinTogether = async (joined?: CoEditHello): Promise<Together | null> => {
+  const joinTogether = async (view: View, joined?: CoEditHello): Promise<Together | null> => {
     if (!canTogether) return null;
-    const r = joined ? { ok: true as const, hello: { ...joined, created: joined.created === true } } : await joinSession(api, undefined, joinExtra);
+    await lookIn.settled();
+    const r = joined ? { ok: true as const, hello: { ...joined, created: joined.created === true } } : await joinSession(api, undefined, joinExtra(view));
+    if (onlyFollows(view)) lookIn.heard(r);
+    if (r.ok && view === 'reader' && !follows(r.hello)) {
+      await api.leave().catch(() => {});
+      return null;
+    }
     if (!r.ok) {
       if (r.message === 'coedit_locked') {
         fx.toast(t.lockedElsewhere, 'warning');
         app.endEditing(t.lockedElsewhere);
         return null;
       }
-      if (!r.expected) fx.toast(t.aloneNow(r.message || r.code), 'info');
+      if (!r.expected && !onlyFollows(view)) fx.toast(t.aloneNow(r.message || r.code), 'info');
       return null;
     }
     phase('joined');
@@ -975,7 +996,7 @@ async function main(): Promise<void> {
       },
       onLost: (l) => onLost(l),
       onRebuild: () => onRebuild(),
-      joinExtra,
+      joinExtra: joinExtra(view),
       onRefused: (_kind, code) => fx.toast(code === 'log_full' ? t.logFull : t.changeRefused(code), code === 'log_full' ? 'warning' : 'error'),
     });
   };
@@ -998,7 +1019,7 @@ async function main(): Promise<void> {
         console.warn('[office-editor] the session base:', reason(e));
         await tg.leave();
         tg = null;
-        fx.toast(t.aloneNow(reason(e, t)), 'info');
+        if (!onlyFollows(app.view)) fx.toast(t.aloneNow(reason(e, t)), 'info');
       }
     }
     if (!read) read = await readDocument(fx, kind);
@@ -1008,11 +1029,11 @@ async function main(): Promise<void> {
     return { doc, tg };
   };
 
-  // The phone app only reads: it opens the file alone. The editor joins the
-  // session first - its user id is the member's - and the document is read
-  // and converted while api.js loads.
+  // The session first - the editor's user id is the member's - and the
+  // document is read and converted while api.js loads. The phone app follows
+  // the session others are in, and opens the file alone when there is none.
   app.frameReplaced(phone ? 'reader' : 'editor');
-  const joined = app.view === 'editor' ? joinTogether() : Promise.resolve(null);
+  const joined = joinTogether(app.view);
   const opened = joined.then((tg) => openDocument(tg));
   // Unhandled until it is awaited below; a failure there is said there.
   opened.catch(() => {});
@@ -1123,8 +1144,8 @@ async function main(): Promise<void> {
       tg.attach((m, transfer) => app.link.send(m, transfer)).catch((e) => {
         // No log, no start: the editor would wait for its own join forever.
         console.warn('[office-editor] the session log:', reason(e));
-        fx.toast(t.aloneNow(reason(e, t)), 'info');
-        void reopen('editor', true);
+        if (!onlyFollows(app.view)) fx.toast(t.aloneNow(reason(e, t)), 'info');
+        void reopen(app.view, true);
       });
     }
   };
@@ -1152,17 +1173,18 @@ async function main(): Promise<void> {
    * Replace the editor's frame with one showing `view`: the person switched
    * between the phone app and the editor, or the session needs the editor
    * opened again (filex dropped this member: join again; the log broke:
-   * `alone`). Back to reading: the document as the editor holds it, saved
-   * first, and the session is left. To the editor: the session joined again
-   * (its base, everybody's changes), or - alone - the file as the phone app
-   * had it, or read again.
+   * `alone`), or the reading view follows a session that began. Back to
+   * reading: the document as the editor holds it, saved first; the editor's
+   * membership ends and, while others edit, the reading view follows them. To
+   * the editor: the session joined again (its base, everybody's changes), or
+   * - alone - the file as the phone app had it, or read again.
    */
   const reopen = async (view: View, alone = false, joined?: CoEditHello): Promise<boolean> => {
     if (switching) return false;
     switching = true;
     button.disabled = true;
     try {
-      if (view === 'editor' && app.view === 'editor') {
+      if (view === app.view) {
         // The editor goes while the person may be typing in it: covered and
         // out of focus first, so that nothing is written into it any more.
         setStatus(t.opening(info.name));
@@ -1173,14 +1195,23 @@ async function main(): Promise<void> {
       let tg: Together | null = null;
       try {
         if (view === 'reader') {
-          doc = await app.current();
+          const held = app.view === 'editor' ? await app.current() : null;
           await app.leaveTogether();
+          tg = alone ? null : await joinTogether(view, joined);
+          if (tg || !held) {
+            const o = await openDocument(tg);
+            doc = o.doc;
+            tg = o.tg;
+          } else {
+            doc = held;
+          }
         } else {
-          const wasEditor = app.view === 'editor';
+          // The phone app's document is the file as it was opened, unless it followed a session.
+          const reread = app.view === 'editor' || app.together !== null;
           await app.leaveTogether();
           app.mayEdit();
-          tg = alone ? null : await joinTogether(joined);
-          if (tg || wasEditor || !latest) {
+          tg = alone ? null : await joinTogether(view, joined);
+          if (tg || reread || !latest) {
             const o = await openDocument(tg);
             doc = o.doc;
             tg = o.tg;
@@ -1190,6 +1221,7 @@ async function main(): Promise<void> {
           }
         }
       } catch (e) {
+        void tg?.leave();
         setStatus(null);
         fx.toast(t.switchFailed(reason(e, t)), 'error');
         return false;
@@ -1226,8 +1258,8 @@ async function main(): Promise<void> {
     if (d.reason === 'broken') {
       // The log no longer checks out: this member stops editing together, and
       // the document opens again alone, as it was last saved.
-      fx.toast(t.togetherBroken, 'error');
-      void reopen('editor', true);
+      if (!onlyFollows(app.view)) fx.toast(t.togetherBroken, 'error');
+      void reopen(app.view, true);
       return;
     }
   };
@@ -1262,7 +1294,7 @@ async function main(): Promise<void> {
           return;
         }
       }
-      if (await reopen('editor', false, l.hello)) fx.toast(t.rejoined, 'info');
+      if (await reopen(app.view, false, l.hello)) fx.toast(t.rejoined, 'info');
     })();
   };
 
@@ -1278,7 +1310,7 @@ async function main(): Promise<void> {
       if (!app.quiet || switching || !mayReopen(Date.now(), since, app.typedAt)) return;
       if (rebuilding) clearInterval(rebuilding);
       rebuilding = null;
-      void reopen('editor').then((ok) => {
+      void reopen(app.view).then((ok) => {
         if (ok) fx.toast(t.rejoined, 'info');
       });
     }, 1000);
@@ -1306,6 +1338,7 @@ async function main(): Promise<void> {
     void reopen(app.view === 'reader' ? 'editor' : 'reader');
   });
   showSwitch();
+  setInterval(() => void lookIn.look(), LOOK_EVERY_MS);
 
   if (canEdit) {
     // Before it asks for the save of a document that is being closed.

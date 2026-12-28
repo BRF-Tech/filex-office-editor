@@ -16,7 +16,7 @@ import { PDF, TXT } from '../src/formats';
 import { keepPicturesLocal, loadedFonts, takeOverDownloads, trimDownloadFormats, type ExportJob } from '../src/frame/export';
 import { uploadAnswer } from '../src/frame/images';
 import { LoadedFonts, plainFont, watchRequests } from '../src/frame/requests';
-import { keepLiveViewing, webAppsChoseFast } from '../src/frame/live-viewer';
+import { followOnPhone, keepLiveViewing, webAppsChoseFast } from '../src/frame/live-viewer';
 import { SaveRetry } from '../src/frame/save-retry';
 import { findBlobPictures, findDocumentUrls, findDownloadStep, findEncodings, findEndAction, keysOf } from '../src/frame/sdk';
 
@@ -174,6 +174,35 @@ describe("the live viewer and 10.0's view mode (live-viewer.ts)", () => {
     keepLiveViewing(api, () => true);
     api.NLb(false);
     expect(fast).toEqual([false, true, false]);
+  });
+
+  it("a phone app that follows a session keeps fast co-editing on and its timer running, whatever web-apps' open-source build turns off", () => {
+    const fast: boolean[] = [];
+    const gaps: number[] = [];
+    const proto: Record<string, unknown> = {};
+    proto.GpS = (seconds: number) => gaps.push(seconds);
+    proto.asc_setAutoSaveGap = proto.GpS;
+    proto.QqF = (on: boolean) => fast.push(on);
+    proto.asc_SetFastCollaborative = proto.QqF;
+    const api = Object.create(proto) as Record<'QqF' | 'asc_SetFastCollaborative', (on: boolean) => void> & Record<'GpS' | 'asc_setAutoSaveGap', (n: number) => void>;
+    let following = true;
+    followOnPhone(api, () => following);
+    followOnPhone(api, () => following);
+    api.asc_SetFastCollaborative(false);
+    api.QqF(false);
+    expect(fast).toEqual([true, true]);
+    // The viewer applies what it is sent on that timer: 0 is never.
+    expect(gaps).toEqual([1, 1]);
+    api.asc_setAutoSaveGap(0);
+    api.GpS(0);
+    expect(gaps).toEqual([1, 1, 1, 1]);
+    // Alone: as it chose.
+    following = false;
+    api.asc_SetFastCollaborative(false);
+    api.asc_SetFastCollaborative(true);
+    expect(fast).toEqual([true, true, false, true]);
+    api.asc_setAutoSaveGap(0);
+    expect(gaps).toEqual([1, 1, 1, 1, 0]);
   });
 
   it("reads web-apps' choice per editor, and none where web-apps keeps no such setting", () => {

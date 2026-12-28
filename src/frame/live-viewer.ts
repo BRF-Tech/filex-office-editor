@@ -25,11 +25,16 @@
 // Reported upstream: https://github.com/ONLYOFFICE/DocumentServer/issues/3900
 // (2026-11-08). When a release fixes it there, this workaround can go.
 
+// The phone apps have a live viewer too, but switch it on only where they can
+// edit (canLiveView asks isSupportEditFeature, false in the open-source
+// build): theirs is chosen here (followOnPhone).
+
 import { keysOf } from './sdk';
 
 interface ViewApi {
   asc_setViewMode?: (isViewMode: boolean, ...rest: unknown[]) => unknown;
   asc_SetFastCollaborative?: (on: boolean) => unknown;
+  asc_setAutoSaveGap?: (seconds: number) => unknown;
   __fxViewMode?: boolean;
 }
 
@@ -54,6 +59,33 @@ export function keepLiveViewing(api: ViewApi | null, fastChosen: () => boolean):
   };
   for (const k of new Set(['asc_setViewMode', ...keysOf(api, original)])) (api as Record<string, unknown>)[k] = wrapped;
   api.__fxViewMode = true;
+}
+
+/**
+ * ONLYOFFICE's phone app, reading a document a session is on: it turns fast
+ * co-editing off when the document is ready, and leaves the editor's save
+ * timer at 0, on which the live viewer applies what it is sent
+ * (baseEditorsApi._autoSave): the changes would wait unseen until the next
+ * opening. While `following()`, off stays on, and the timer runs. Once.
+ */
+export function followOnPhone(api: (ViewApi & { __fxFollow?: boolean }) | null, following: () => boolean): void {
+  if (!api || api.__fxFollow || typeof api.asc_SetFastCollaborative !== 'function') return;
+  const fast = api.asc_SetFastCollaborative;
+  const gap = api.asc_setAutoSaveGap;
+  const put = (fn: unknown, name: string, wrapped: unknown) => {
+    for (const k of new Set([name, ...keysOf(api, fn)])) (api as Record<string, unknown>)[k] = wrapped;
+  };
+  if (typeof gap === 'function') {
+    put(gap, 'asc_setAutoSaveGap', function (this: ViewApi, seconds: number) {
+      return gap.call(this, seconds || (following() ? 1 : 0));
+    });
+  }
+  put(fast, 'asc_SetFastCollaborative', function (this: ViewApi, on: boolean) {
+    const follow = following();
+    if (follow) this.asc_setAutoSaveGap?.(1);
+    return fast.call(this, on || follow);
+  });
+  api.__fxFollow = true;
 }
 
 /** web-apps' setting for its choice of co-editing mode, per editor (Main.loadCoAuthSettings). */

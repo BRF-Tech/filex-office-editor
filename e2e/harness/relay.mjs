@@ -51,6 +51,9 @@ function body(req) {
 export function createRelay({ log = () => {} } = {}) {
   /** room -> session */
   const rooms = new Map();
+  /** room -> its document of an encrypted folder, as stored: ciphertext, and which folder key opens it. */
+  const stored = new Map();
+  let sessions = 0;
 
   function session(room) {
     return rooms.get(room) ?? null;
@@ -90,11 +93,25 @@ export function createRelay({ log = () => {} } = {}) {
     return true;
   }
 
+  /** The folder's key is about to change (filex's coedit.rekey): save until then. */
+  function announceRekey(room, untilMs) {
+    for (const sub of session(room)?.subs ?? []) sub.send({ type: 'rekey', untilMs });
+  }
+
+  /** It changed: the session is over for everybody, `why: rekeyed` (filex's coedit_rekey.go). */
+  function rekey(room, key) {
+    const s = session(room);
+    if (!s) return;
+    rooms.delete(room);
+    for (const sub of s.subs) sub.send({ type: 'gone', why: 'rekeyed', key });
+  }
+
   /** What the measurement reads: each room's log, as the relay holds it. */
   function snapshot(room) {
     const s = session(room);
     if (!s) return null;
     return {
+      id: s.id,
       log: s.log.map((e) => ({ seq: e.seq, kind: e.kind, client: e.client, through: e.through })),
       members: [...s.members.values()].map((m) => memberOf(s, m)),
       changesHead: s.changesHead,
@@ -121,10 +138,21 @@ export function createRelay({ log = () => {} } = {}) {
       return true;
     }
 
+    if (what === 'file') {
+      if (req.method === 'PUT') stored.set(room, { bytes: await body(req), key: url.searchParams.get('key') || '' });
+      const f = stored.get(room);
+      if (!f) {
+        json(res, 200, { none: true });
+        return true;
+      }
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-Folder-Key': f.key }).end(req.method === 'PUT' ? '' : f.bytes);
+      return true;
+    }
+
     if (what === 'join' && req.method === 'POST') {
       const who = (url.searchParams.get('who') || 'p').replace(/[^A-Za-z0-9]/g, '').slice(0, 16) || 'p';
       const name = url.searchParams.get('name') || who;
-      const canEdit = url.searchParams.get('ro') !== '1';
+      const canEdit = url.searchParams.get('ro') !== '1' && url.searchParams.get('watch') !== '1';
       let created = false;
       if (!s && !canEdit) {
         // filex 0.56: a person who may only read the file never starts a
@@ -133,7 +161,7 @@ export function createRelay({ log = () => {} } = {}) {
         return true;
       }
       if (!s) {
-        s = { log: [], blobs: new Map(), members: new Map(), nextClient: 0, nextIndex: 0, lease: { holder: '', until: 0 }, changesHead: 0, savedThrough: 0, subs: new Set(), departures: [], id: `s-${room}` };
+        s = { log: [], blobs: new Map(), members: new Map(), nextClient: 0, nextIndex: 0, lease: { holder: '', until: 0 }, changesHead: 0, savedThrough: 0, subs: new Set(), departures: [], id: `s-${room}-${++sessions}` };
         rooms.set(room, s);
         created = true;
       } else if (!s.blobs.has('base')) {
@@ -276,5 +304,5 @@ export function createRelay({ log = () => {} } = {}) {
     return true;
   }
 
-  return { handle, saved, snapshot };
+  return { handle, saved, snapshot, announceRekey, rekey, stored: (room) => stored.get(room)?.bytes ?? null };
 }

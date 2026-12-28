@@ -329,12 +329,14 @@ interface Person {
   rebuilds: number;
 }
 
-async function open(relay: Relay, name: string, editorType: EditorType = EDITOR_TYPE.document): Promise<Person> {
+async function open(relay: Relay, name: string, editorType: EditorType = EDITOR_TYPE.document, watch = false): Promise<Person> {
   const { clock } = relay;
   const page = new Page(name, relay);
   const ed = new Editor(clock);
   const p = { page, ed, said: [], lost: [], rebuilds: 0 } as unknown as Person;
-  const hello = await page.join(0, { lock: true });
+  const extra: CoEditJoinExtra = watch ? { watch: true } : { lock: true };
+  page.canEdit = !watch;
+  const hello = await page.join(0, extra);
   p.t = new Together({
     api: page, hello, now: () => clock.now, sleep: clock.sleep,
     onRefused: (kind, code) => p.said.push(`${kind} ${code}`),
@@ -343,7 +345,7 @@ async function open(relay: Relay, name: string, editorType: EditorType = EDITOR_
     onLost: (l) => p.lost.push(l),
     onRebuild: () => p.rebuilds++,
     onWaiting: (w) => p.said.push(`waiting ${w}`),
-    joinExtra: { lock: true },
+    joinExtra: extra,
   });
   const session = new RelaySession({ me: p.t.me, head: hello.head, out: (m) => queueMicrotask(() => p.t.fromFrame(m)) });
   ed.bridge = new OfficeBridge({
@@ -680,6 +682,48 @@ describe('a session this page does not get back into', () => {
     a.page.gone('revoked');
     await pass(relay, 2);
     expect(a.lost).toEqual([{ why: 'revoked' }]);
+  });
+
+  it('a page that only follows waits, with its document open, until somebody is back under the new folder key', async () => {
+    const relay = new Relay(new Clock());
+    const z = await open(relay, 'Zeynep', EDITOR_TYPE.document, true);
+    z.page.joinRefusal = new Refusal('unavailable', 'nothing_to_watch');
+    z.page.gone('rekeyed');
+    await pass(relay, 120);
+    expect(z.lost).toEqual([]);
+    relay.sid = 'c'.repeat(32);
+    z.page.joinRefusal = null;
+    await pass(relay, 20);
+    expect(z.lost).toEqual([{ why: 'ended', hello: expect.objectContaining({ session: 'c'.repeat(32) }) }]);
+    expect(z.page.joins.at(-1)).toEqual({ watch: true, resume: true });
+  });
+
+  it('leaving waits for a join on its way, so that its answer cannot end the next membership', async () => {
+    const relay = new Relay(new Clock());
+    const a = await open(relay, 'Ayse');
+    const order: string[] = [];
+    let answer: () => void = () => {};
+    const join = a.page.join.bind(a.page);
+    a.page.join = async (i, extra) => {
+      await new Promise<void>((r) => (answer = r));
+      order.push('join answered');
+      return join(i, extra);
+    };
+    const leave = a.page.leave.bind(a.page);
+    a.page.leave = async () => {
+      order.push('leave');
+      await leave();
+    };
+    a.page.gone('timeout');
+    await turns();
+    const left = a.t.leave().then(() => order.push('left'));
+    await turns();
+    expect(order).toEqual([]);
+    answer();
+    await left;
+    expect(order[0]).toBe('join answered');
+    expect(order.at(-1)).toBe('left');
+    expect([...relay.members.keys()]).toEqual(['c1']);
   });
 
   it('another program has the file: it waits, says so once, and goes on', async () => {
