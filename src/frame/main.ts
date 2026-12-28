@@ -50,6 +50,7 @@ import { KeptStorage } from './storage';
 import { serveTemplatesAsTxt } from './text';
 import { findDocumentUrls } from './sdk';
 import { trimThemesPath } from './themes-path';
+import { TypingGate } from './typing';
 import { guardDictionaries, guardWorkers } from './workers';
 
 /** The editor's own build (upstream/onlyoffice.json), put in by the build. */
@@ -128,6 +129,9 @@ const kept = new KeptStorage(win, (entries) => {
   post({ t: 'settings-changed', values: pickSettings(entries) });
 });
 kept.install();
+
+const typing = new TypingGate(() => post({ t: 'typing' }));
+typing.install(window);
 let settingsArrived: () => void = () => {};
 const settingsReady = new Promise<void>((resolve) => {
   settingsArrived = resolve;
@@ -438,6 +442,9 @@ function onPortMessage(ev: MessageEvent): void {
       return;
     case 'saved':
       onSaved(m.ok === true, typeof m.through === 'number' ? m.through : 0);
+      return;
+    case 'opened':
+      typing.open();
       return;
     case 'theme':
       onTheme(m.dark === true);

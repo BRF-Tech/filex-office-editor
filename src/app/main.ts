@@ -69,6 +69,7 @@ import { legalParts } from './about';
 import { coeditApi } from './coedit-client';
 import { openOptions, saveExtra, saveOptions, saveTarget, wantsPassword, withLcid, type OpenedDocument } from './document';
 import { STRINGS, type LegalFacts, type Strings } from './strings';
+import { mayReopen } from './reopen-pause';
 import { saveUntil } from './save-until';
 import { Together, joinSession, type Lost } from './together';
 import { X2tClient, X2tFailure, X2tRefusal, type Converted } from './x2t-client';
@@ -469,6 +470,9 @@ class OfficeApp {
     return this.editorDirty || this.frameDirty;
   }
 
+  /** When the person was last heard typing in the editor. */
+  typedAt = -Infinity;
+
   /** Nothing of the person's is only in the editor, and no save is running. */
   get quiet(): boolean {
     return !this.editorDirty && !this.saving && !this.together?.away;
@@ -581,6 +585,9 @@ class OfficeApp {
         return;
       case 'state':
         if (m.state === 'closed') setStatus(this.t.openFailed('the editor page reloaded'), true);
+        return;
+      case 'typing':
+        this.typedAt = Date.now();
         return;
       case 'notice':
         console.warn('[office-editor]', m.what, m.detail ?? '');
@@ -1077,6 +1084,7 @@ async function main(): Promise<void> {
         onAppReady: () => phase('editor-app-ready'),
         onDocumentReady: () => {
           phase('ready');
+          app.link.send({ t: 'opened' });
           setStatus(null);
         },
         onDocumentStateChange: (e) => app.onEditorState(e.data === true),
@@ -1260,13 +1268,14 @@ async function main(): Promise<void> {
 
   let rebuilding: ReturnType<typeof setInterval> | null = null;
   onRebuild = () => {
+    const since = Date.now();
     rebuilding ??= setInterval(() => {
       if (!app.together?.active) {
         if (rebuilding) clearInterval(rebuilding);
         rebuilding = null;
         return;
       }
-      if (!app.quiet || switching) return;
+      if (!app.quiet || switching || !mayReopen(Date.now(), since, app.typedAt)) return;
       if (rebuilding) clearInterval(rebuilding);
       rebuilding = null;
       void reopen('editor').then((ok) => {

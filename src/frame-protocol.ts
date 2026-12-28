@@ -158,6 +158,11 @@ export interface SavedMessage {
   through: number;
 }
 
+/** The document is open: the editor page takes what is typed (frame/typing.ts). */
+export interface OpenedMessage {
+  t: 'opened';
+}
+
 /** filex's theme changed. */
 export interface ThemeMessage {
   t: 'theme';
@@ -185,6 +190,7 @@ export type ToFrame =
   | OpenMessage
   | SnapshotRequest
   | SavedMessage
+  | OpenedMessage
   | ThemeMessage
   | SettingsMessage
   | ExportedMessage
@@ -226,6 +232,11 @@ export interface DirtyMessage {
 export interface StateMessage {
   t: 'state';
   state: 'connected' | 'opened' | 'closed';
+}
+
+/** The person is typing, now and then (frame/typing.ts). */
+export interface TypingMessage {
+  t: 'typing';
 }
 
 /** Something for the diagnostics (what the bridge does not do, what it refused). */
@@ -306,6 +317,7 @@ export type FromFrame =
   | SaveRequest
   | DirtyMessage
   | StateMessage
+  | TypingMessage
   | NoticeMessage
   | SettingsChanged
   | ExportRequest
