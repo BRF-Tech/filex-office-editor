@@ -15,7 +15,7 @@ import { Together, lostBy, type Lost } from '../src/app/together';
 import { OfficeBridge, type BridgeEntry } from '../src/bridge';
 import type { CoEditDropped, CoEditHello, CoEditJoinExtra, CoEditMember } from '../src/coedit';
 import type { ToFrame } from '../src/frame-protocol';
-import { EDITOR_TYPE, type ServerMessage } from '../src/protocol';
+import { EDITOR_TYPE, LOCK_ELEM, type EditorType, type ServerMessage } from '../src/protocol';
 import { RelaySession } from '../src/relay-session';
 
 type Msg = ServerMessage & Record<string, any>;
@@ -253,7 +253,7 @@ class Editor {
     this.screen.push(text);
     this.ask();
   }
-  lock(block: string): Promise<void> {
+  lock(block: string | object): Promise<void> {
     const before = this.lockAnswers;
     this.bridge.fromEditor({ type: 'getLock', block: [block] } as never);
     this.clock.later(() => {
@@ -329,7 +329,7 @@ interface Person {
   rebuilds: number;
 }
 
-async function open(relay: Relay, name: string): Promise<Person> {
+async function open(relay: Relay, name: string, editorType: EditorType = EDITOR_TYPE.document): Promise<Person> {
   const { clock } = relay;
   const page = new Page(name, relay);
   const ed = new Editor(clock);
@@ -347,7 +347,7 @@ async function open(relay: Relay, name: string): Promise<Person> {
   });
   const session = new RelaySession({ me: p.t.me, head: hello.head, out: (m) => queueMicrotask(() => p.t.fromFrame(m)) });
   ed.bridge = new OfficeBridge({
-    me: p.t.me, editorType: EDITOR_TYPE.document, build: { version: '10.0.0', number: 169 }, documentUrls: {},
+    me: p.t.me, editorType, build: { version: '10.0.0', number: 169 }, documentUrls: {},
     now: () => clock.now, later: clock.later, together: true,
     host: session.host({ toEditor: (m) => queueMicrotask(() => ed.take(m as Msg)), save: () => {} }),
   });
@@ -509,6 +509,61 @@ describe('a connection cut for two minutes', () => {
     void a.ed.lock('p3');
     await turns();
     expect(a.ed.lockAnswers).toBe(later);
+  });
+
+  it('a lock is answered before the next key, however slow the log is', async () => {
+    const relay = new Relay(new Clock());
+    const a = await open(relay, 'Ayse');
+    const b = await open(relay, 'Bora');
+    // Requests on their way: nobody knows of a lost connection.
+    a.page.cut();
+    b.page.cut();
+    void a.ed.lock('p1');
+    void b.ed.lock('p1');
+    await relay.clock.run(60);
+    expect(Object.keys(a.ed.locks)).toEqual(['p1']);
+    expect(Object.keys(b.ed.locks)).toEqual(['p1']);
+    a.page.mend();
+    b.page.mend();
+    await pass(relay, 10);
+    // The log's order decides whose it is, the same for both.
+    expect(Object.keys(a.ed.bridge.lockSnapshot())).toEqual(['p1']);
+    expect(a.ed.bridge.lockSnapshot().p1.user).toBe(b.ed.bridge.lockSnapshot().p1.user);
+    a.ed.write('ayse');
+    b.ed.write('bora');
+    await pass(relay, 10);
+    expect(sorted(written(relay))).toEqual(['ayse', 'bora']);
+    expect(sorted(a.ed.screen)).toEqual(['ayse', 'bora']);
+    expect(sorted(b.ed.screen)).toEqual(['ayse', 'bora']);
+  });
+
+  it('two values in one cell: the workbook whose value landed last is opened again, and nobody else’s', async () => {
+    const cell = (guid: string, c: number) => ({ guid, sheetId: 's1', type: LOCK_ELEM.Range, subType: null, rangeOrObjectId: { c1: c, r1: 5, c2: c, r2: 5 } });
+    for (const same of [true, false]) {
+      const relay = new Relay(new Clock());
+      const a = await open(relay, 'Ayse', EDITOR_TYPE.spreadsheet);
+      const b = await open(relay, 'Bora', EDITOR_TYPE.spreadsheet);
+      const c = await open(relay, 'Can', EDITOR_TYPE.spreadsheet);
+      void a.ed.lock(cell('a1', 2));
+      void b.ed.lock(cell('b1', same ? 2 : 3));
+      void c.ed.lock(cell('c1', 7));
+      a.ed.write('ayse');
+      b.ed.write('bora');
+      c.ed.write('can');
+      await pass(relay, 20);
+      expect(written(relay)).toHaveLength(3);
+      expect(a.rebuilds + b.rebuilds, same ? 'one cell' : 'two cells').toBe(same ? 1 : 0);
+      expect(c.rebuilds).toBe(0);
+      if (same) expect((written(relay).indexOf('ayse') > written(relay).indexOf('bora') ? a : b).rebuilds).toBe(1);
+      // The next batch, somewhere else, is an ordinary one.
+      const before = [a.rebuilds, b.rebuilds];
+      void a.ed.lock(cell('a2', 9));
+      void b.ed.lock(cell('b2', 10));
+      a.ed.write('x');
+      b.ed.write('y');
+      await pass(relay, 20);
+      expect([a.rebuilds, b.rebuilds]).toEqual(before);
+    }
   });
 
   it('a lock asked for behind a batch that waits is held after the batch, which hands over the ones before it', async () => {

@@ -28,11 +28,12 @@
 // people without a group (permissions.userInfoGroups [""], app/config.ts) -
 // alone, the editor counts one person, not two.
 
-import { LockTable } from './locks';
+import { LockTable, lockKey, samePlaceExcel } from './locks';
 import {
   COMMAND_NO_ERROR,
   COMMAND_NOT_MODIFIED,
   COMMAND_UNKNOWN_ERROR,
+  EDITOR_TYPE,
   FORCE_SAVE_BUTTON,
   LICENSE_SUCCESS,
   RIGHTS_EDIT,
@@ -161,8 +162,23 @@ export interface BridgeOptions {
   later?: (run: () => void, ms: number) => () => void;
 }
 
-/** The editor gives a lock request up after 10 s: before that the bridge answers it from its own table. */
-export const LOCK_WAIT_MS = 3000;
+/**
+ * How long a lock request waits for the log's answer before it is answered
+ * from the table here. The editors of documents and presentations drop every
+ * key typed while they wait, so this has to stay under the time between two
+ * keys: a round trip to the server is 30 to 140 ms, and far more on a slow
+ * line.
+ *
+ * Two people who start in the same place within that time both write there:
+ * both texts are in the document, the same for both.
+ */
+export const LOCK_WAIT_MS = 40;
+/**
+ * A workbook drops no key while it waits, and two values in one cell do not
+ * merge: it waits for the log, except on a line that does not answer (the
+ * editor gives up after 10 s).
+ */
+export const SHEET_LOCK_WAIT_MS = 3000;
 /** The editor gives the question of the lease up after 10 s: before that it is told "not now". */
 export const LEASE_WAIT_MS = 8000;
 /** How long apart a change that was not placed asks for the lease again. */
@@ -267,6 +283,10 @@ export class OfficeBridge {
   /** Locks of the last membership, to ask for again as the new one. */
   private carried: LockBlock[] = [];
   private stopLockTimer: (() => void) | null = null;
+  /** A workbook's places this editor asked for since its last batch, and the others since theirs. */
+  private claimed: LockBlock[] = [];
+  private readonly theirLocks = new Map<string, LockBlock[]>();
+  private overlapped = false;
   /** The log does not answer: lock requests are answered from the table at once. */
   private stalled = false;
   /** The host lost its connection (onLine). */
@@ -663,12 +683,28 @@ export class OfficeBridge {
     this.askLocks(Array.isArray(msg.block) ? (msg.block as LockBlock[]) : []);
   }
 
+  private get sheet(): boolean {
+    return this.o.editorType === EDITOR_TYPE.spreadsheet;
+  }
+
+  /**
+   * In a workbook somebody else's changes landed where this editor holds
+   * changes the log does not have (both were answered from their own table):
+   * its cells show theirs, the log will say this one's. Once those are placed
+   * the workbook is opened again.
+   */
+  private crossed(author: BridgeMember): void {
+    const theirs = this.theirLocks.get(author.client);
+    if (theirs && samePlaceExcel(this.claimed, theirs)) this.overlapped = true;
+  }
+
   private askLocks(blocks: LockBlock[], told = false): void {
+    if (this.sheet) this.claimed.push(...blocks);
     this.asked.push({ blocks, key: JSON.stringify(blocks), at: this.now(), after: this.outstanding.length > 0, told });
     const waits = this.away || this.returning;
     if (!waits) this.o.host.append({ kind: 'lock', body: { blocks } });
     if (waits || this.stalled) this.answerLocks();
-    else this.stopLockTimer ??= this.later(() => this.lockWaited(), LOCK_WAIT_MS);
+    else this.stopLockTimer ??= this.later(() => this.lockWaited(), this.sheet ? SHEET_LOCK_WAIT_MS : LOCK_WAIT_MS);
   }
 
   private lockWaited(): void {
@@ -679,9 +715,8 @@ export class OfficeBridge {
   }
 
   /**
-   * The log has not answered a lock request (no connection): the editor is
-   * answered from the table as it is here, so that the person can go on
-   * writing. The log's own answer follows when it comes.
+   * The log has not answered a lock request yet: the editor is answered from
+   * the table as it is here, so that the person can go on writing. The log's own answer follows when it comes.
    */
   private answerLocks(): void {
     if (this.asked.every((a) => a.told)) return;
@@ -891,10 +926,16 @@ export class OfficeBridge {
     const mine = ours && this.outstanding.length > 0;
     if (answered) this.ahead.shift();
     else if (!mine) for (const w of this.outstanding) w.behind = true;
+    if (!mine && !answered) this.crossed(author);
+    if (b.end && b.releaseLocks) this.theirLocks.delete(author.client);
     if (mine) {
-      const behind = (this.outstanding.shift()?.behind ?? false) || this.partBehind;
+      const behind = (this.outstanding.shift()?.behind ?? false) || this.partBehind || this.overlapped;
       this.partBehind = behind && !b.end;
       if (behind && b.end) this.o.host.rebuild?.();
+      if (b.end && this.outstanding.length === 0) {
+        this.overlapped = false;
+        if (b.releaseLocks) this.claimed = this.asked.flatMap((a) => a.blocks);
+      }
     }
     if (b.end) {
       if (b.excel && b.coAuthoring && b.excelInfo) this.locks.recalcExcel(authorId, b.excelInfo);
@@ -936,10 +977,16 @@ export class OfficeBridge {
   private applyLock(at: number, author: BridgeMember, b: LockBody): void {
     const table = this.locks.request(editorUserId(author.user, author.indexUser), b.blocks, at);
     let told = false;
+    if (this.sheet && !this.isMine(author)) this.theirLocks.set(author.client, [...(this.theirLocks.get(author.client) ?? []), ...b.blocks]);
     if (this.isMine(author)) {
       const key = JSON.stringify(b.blocks);
       const i = this.asked.findIndex((a) => a.key === key);
       if (i >= 0) told = this.asked.splice(i, 1)[0].told === true;
+      // Refused, and the editor heard it before it wrote anything there.
+      if (this.sheet && !told && !b.blocks.every((x) => table[lockKey(x) ?? '']?.user === this.myId)) {
+        const no = new Set(b.blocks.map(lockKey));
+        this.claimed = this.claimed.filter((x) => !no.has(lockKey(x)));
+      }
       this.stalled = false;
       if (this.asked.length === 0) {
         this.stopLockTimer?.();
@@ -982,6 +1029,7 @@ export class OfficeBridge {
 
   /** closeDocument: the others learn who left, and its locks go. */
   private applyLeave(client: string, at: number): void {
+    this.theirLocks.delete(client);
     const m = this.members.get(client);
     if (!m) return;
     if (this.mine.has(client)) {

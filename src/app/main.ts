@@ -69,6 +69,7 @@ import { legalParts } from './about';
 import { coeditApi } from './coedit-client';
 import { openOptions, saveExtra, saveOptions, saveTarget, wantsPassword, withLcid, type OpenedDocument } from './document';
 import { STRINGS, type LegalFacts, type Strings } from './strings';
+import { saveUntil } from './save-until';
 import { Together, joinSession, type Lost } from './together';
 import { X2tClient, X2tFailure, X2tRefusal, type Converted } from './x2t-client';
 import { CANVAS } from '../kinds';
@@ -489,16 +490,17 @@ class OfficeApp {
    * unsaved is saved until then, by the member who writes the versions.
    */
   async beforeRekey(untilMs: number): Promise<void> {
-    const end = Math.min(untilMs || Infinity, Date.now() + 60_000);
-    while (Date.now() < end && this.editing) {
-      const t = this.together;
-      if (!t || !t.active || t.away) return;
-      await this.settle();
-      if (t.unsaved && t.saver) await this.save().catch(() => {});
-      if (!t.unsaved && !this.editorDirty) return;
-      await new Promise((r) => setTimeout(r, 1000));
-    }
+    await saveUntil({
+      end: Math.min(untilMs || Infinity, Date.now() + 60_000),
+      now: Date.now,
+      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      here: () => this.editing && !!this.together?.active && !this.together.away,
+      settle: () => this.settle(),
+      due: () => !!this.together?.unsaved && this.together.saver,
+      save: () => this.save(),
+    });
   }
+
   /** The editor's frame was replaced by one showing `view`: what the old one had in hand is gone with it. */
   frameReplaced(view: View): void {
     this.view = view;

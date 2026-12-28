@@ -132,6 +132,11 @@ export function compareExcelBlock(newBlock: Block, oldBlock: Block): boolean {
   return resultLock;
 }
 
+/** Whether two lock requests of a workbook are about the same place. */
+export function samePlaceExcel(a: LockBlock[], b: LockBlock[]): boolean {
+  return a.some((x) => b.some((y) => asBlock(x).sheetId === asBlock(y).sheetId && compareExcelBlock(asBlock(x), asBlock(y))));
+}
+
 function checkLockExcel(table: Map<string, Lock>, newLocks: Map<string, Lock>, blocks: LockBlock[], userId: string): boolean {
   let isLock = false;
   let isExistInArray = false;
