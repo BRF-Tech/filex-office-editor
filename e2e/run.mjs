@@ -1119,6 +1119,37 @@ async function dragAcross(page, selector) {
 }
 
 /**
+ * Follows the focus() calls of a page and its frames from its first script on,
+ * and returns the wait for the editor to stop: it has put the focus in its text
+ * field, and nothing has called focus() for three seconds. The editor asks
+ * again up to two seconds after the document is ready (longer on a busy
+ * computer); a Tab pressed in between reaches the button in the app's page and
+ * loses it again.
+ *
+ * The page reports the calls on its console and is asked nothing during the
+ * wait: a script run in it counts as the person's action, and in WebKit that
+ * lets the editor take the focus from filex's page, which it otherwise cannot.
+ */
+async function followFocus(page) {
+  const mark = 'fx-e2e-focus ';
+  let field = false;
+  let last = 0;
+  page.on('console', (m) => {
+    if (!m.text().startsWith(mark)) return;
+    last = Date.now();
+    if (m.text() === `${mark}area_id`) field = true;
+  });
+  await page.addInitScript((mark) => {
+    const focus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function (...args) {
+      console.log(mark + this.id);
+      return focus.apply(this, args);
+    };
+  }, mark);
+  return () => until('the editor to stop asking for the focus', async () => field && Date.now() - last > 3000, 30000);
+}
+
+/**
  * Once per engine, in four openings of tr.docx - a computer (1280 x 800) and
  * a phone (390 x 844), light and dark - the button (aboutChecks), and its
  * panel: opened from the keyboard on a computer (the first Tab from filex's
@@ -1147,6 +1178,7 @@ async function aboutRun(browser, server, engine, o) {
     const ctx = v.phone ? await phoneContext(browser, engine, v.theme) : await browser.newContext({ viewport: { width: 1280, height: 800 }, colorScheme: v.theme });
     const page = await ctx.newPage();
     const tag = `${engine}-about-${v.name}`;
+    const focusSettled = v.phone ? null : await followFocus(page);
     const said = (p) => r.problems.push(`${v.name}: ${p}`);
     const shot = async (what) => {
       if (!o.shots) return;
@@ -1157,7 +1189,8 @@ async function aboutRun(browser, server, engine, o) {
       await page.goto(`${server.origin}/?doc=tr.docx&locale=tr&theme=${v.theme}&tag=${tag}`);
       await viewReady(page, v.phone ? 'reader' : 'editor');
       // The phone app's "loading" layer stays a moment after the document is ready.
-      await sleep(v.phone ? 1500 : 500);
+      if (v.phone) await sleep(1500);
+      else await focusSettled();
       const c = await aboutChecks(page, v.phone ? phoneFrame(page) : editorFrame(page), { phone: v.phone });
       r.views[v.name] = { button: c.facts };
       c.problems.forEach(said);
