@@ -1561,6 +1561,8 @@ async function encryptedRun(browser, server, engine, o) {
       const b = q.postDataBuffer();
       if (b && b.length >= 4 && b[0] === 0x50 && b[1] === 0x4b && b[2] === 3 && b[3] === 4) r.problems.push(`${q.url()} carried a document in the clear`);
     }
+    // The page takes the save over as the held document once the server's answer is back.
+    await until('the page to hold the saved document', () => page.evaluate((n) => window.__fx.saves.length > n, before), 20_000);
     const held = await page.evaluate(() => window.__fx.heldDocument());
     if (!held || held.head !== 'filexe2e') r.problems.push('the server does not hold ciphertext');
     const text = held ? documentText(Buffer.from(held.plain, 'base64'), 'docx') : '';
