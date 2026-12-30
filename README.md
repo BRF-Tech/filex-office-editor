@@ -52,7 +52,7 @@ ONLYOFFICE Docs 10.0 in filex 0.59: this app's 0.5.2, taken 2026-11-11
 > what the app is based on, never as the name of the repository or of the
 > app (in filex it is the "Office editor").
 
-> **Status: 0.5.5**, for filex 0.57 or later: ONLYOFFICE Docs **10.0.0**
+> **Status: 0.5.6**, for filex 0.57 or later: ONLYOFFICE Docs **10.0.0**
 > (build 10.0.0.169) - the editor files, x2t (`v10.0.0.169+1`) and the
 > office engine. On the server, filex runs the app's office engine
 > (`engine.zip`) for the conversions apps ask for and for office
@@ -92,7 +92,7 @@ ONLYOFFICE Docs 10.0 in filex 0.59: this app's 0.5.2, taken 2026-11-11
 | | |
 |---|---|
 | Based on | ONLYOFFICE Docs 10.0.0 (build 10.0.0.169; releases 0.1.0 to 0.4.0: 9.4.0, build 9.4.0.129) by Ascensio System SIA: the editor's files (web-apps, sdkjs, fonts) from the official Document Server image, pinned by digest in [`upstream/onlyoffice.json`](upstream/onlyoffice.json); the converter, x2t, built by this project from ONLYOFFICE core at the same tag (`scripts/x2t/`, pinned under `x2t` in the same file; 0.1.0 carried CryptPad's build) - see [NOTICE](NOTICE) |
-| filex | 0.5.0 to 0.5.5 and 0.4.0: **0.57.0** or later (`"filex": ">=0.57.0"`; the office engine, the manifest's `engines.office` block, granted as `office-engine`; the dictionaries an administrator adds, `ui.extras`; file.save's `beside`, `csv` and `conflict`, FileInfo's `text_dialect`, `session.editor_lang`). filex 0.56 refuses it: there, 0.3.1 (and 0.2.0, 0.3.0: **0.56.0** or later; editing together, the `co_edit` block, granted as `files:co-edit`; encrypted folders, the `encrypted_folders` block, granted as `files:e2e-plaintext`). filex 0.55 refuses a manifest with a block it does not know: there, 0.1.1 (**0.55.0** or later) |
+| filex | 0.5.0 to 0.5.6 and 0.4.0: **0.57.0** or later (`"filex": ">=0.57.0"`; the office engine, the manifest's `engines.office` block, granted as `office-engine`; the dictionaries an administrator adds, `ui.extras`; file.save's `beside`, `csv` and `conflict`, FileInfo's `text_dialect`, `session.editor_lang`). What 0.5.6 does over a lost connection, before a new folder key and in the phone's reading view needs filex **0.76.0** in part ([Editing together](#editing-together)); on an earlier one those parts are as in 0.5.5. filex 0.56 refuses it: there, 0.3.1 (and 0.2.0, 0.3.0: **0.56.0** or later; editing together, the `co_edit` block, granted as `files:co-edit`; encrypted folders, the `encrypted_folders` block, granted as `files:e2e-plaintext`). filex 0.55 refuses a manifest with a block it does not know: there, 0.1.1 (**0.55.0** or later) |
 | Release | **0.5.5** (tag `v0.5.5`): `ui.zip`, 121.0 MiB, SHA-256 `9e096c40f1a90f176e694d4e0cd776faabfe1ea8d525e5b66a03b5e0338d2612`; `engine.zip`, the office engine filex runs on the server, 14.7 MiB, SHA-256 `72a5901d70411bdb974952d11825781a3a9998be9ff9a294b9d2691fbebc9741`; `dictionaries.json` and its 159 `dict-*` files, the dictionaries of 43 languages for an administrator to add; `x2t.zip`, the converter alone ([Installing](#installing), [Building a release](#building-a-release)) |
 | License | **AGPL-3.0-or-later** ([LICENSE](LICENSE)); one file, `src/locks.ts`, AGPL-3.0-only ([NOTICE](NOTICE)) |
 
@@ -102,7 +102,7 @@ Nothing else to set up: **no ONLYOFFICE Document Server**, for editing alone
 or together, nor, with filex 0.57, for conversions and office thumbnails on
 the server. In filex 0.57.0 or later, as an administrator: **Admin →
 Plugins → Apps → Install an app → GitHub repository**,
-`BRF-Tech/filex-office-editor`, tag `v0.5.5` (in filex 0.56, `v0.3.1`; in
+`BRF-Tech/filex-office-editor`, tag `v0.5.6` (in filex 0.56, `v0.3.1`; in
 filex 0.55, `v0.1.1`). filex reads `filex-app.json` at that tag, downloads
 the release's `ui.zip` and `engine.zip` and refuses each unless its SHA-256
 is the one the manifest names.
@@ -1919,9 +1919,9 @@ for filex 0.55.0 or later, **0.2.0** (2026-10-10, encrypted folders)
 and **0.3.0** and **0.3.1** (2026-10-10, editing together), for filex
 0.56.0 or later, and **0.4.0** (2026-10-28, the app on a server) and
 **0.5.0** and **0.5.1** (2026-11-08, ONLYOFFICE Docs 10.0.0), **0.5.2** and
-**0.5.3** (2026-11-11), **0.5.4** (2026-12-04) and **0.5.5** (2026-12-25),
-for filex 0.57.0 or
-later, are what works today:
+**0.5.3** (2026-11-11), **0.5.4** (2026-12-04), **0.5.5** (2026-12-25) and
+**0.5.6** (2026-12-30, editing together over a lost connection), for filex
+0.57.0 or later, are what works today:
 
 1. The editor bundle from ONLYOFFICE's official Document Server image
    (`upstream/onlyoffice.json`), the three editors and their phone apps,

@@ -9,9 +9,75 @@ update.
 
 ## [Unreleased]
 
+## [0.5.6] - 2026-12-30
+
+For filex 0.57.0 or later, as 0.5.5, asking for the same permissions:
+ONLYOFFICE Docs 10.0.0 and x2t `v10.0.0.169+1` as in 0.5.5. This version is
+made for **filex 0.76**: what needs it says so below, and "On filex 0.57 to
+0.75" says what happens there.
+
+### Added
+
+- **On a phone, the reading view follows the others.** What somebody else
+  writes shows as it lands, in documents, workbooks and presentations, an
+  encrypted folder included; before, the phone showed the last save until
+  the document was opened again. With nobody editing it opens the last save
+  and looks every 15 seconds whether somebody has started. For a person who
+  may change the file this needs filex 0.76, where the phone joins only to
+  follow and never counts as a writer.
+- **A new folder password while a document is open** (filex 0.76). Before
+  the key of an encrypted folder changes, the app saves what is typed until
+  the last moment; filex then asks for the new password and the editing
+  goes on.
+- **The app says what is wrong** (in full with filex 0.76): that the connection is lost
+  and is back, that a save waits for it, that you were signed out, that your
+  permission to change the document was taken back, and that another program
+  has the file open. In that last case the document opens for reading only.
+
+### Fixed
+
+- **A lost connection no longer closes the editor.** A page that filex could
+  not reach for 45 seconds had its document opened again, and what had not
+  been sent yet was gone from the screen. The editor now stays open, you go
+  on writing, and your changes go to the others once the connection is back.
+- **The same text no longer lands twice after a slow connection.**
+  ONLYOFFICE sends a change again after a minute without an answer, and both
+  copies went into the document. The second one is now held back.
+- **No key is dropped on a slow line.** In documents and presentations,
+  everything typed while the editor waited for the server's answer about a
+  paragraph was lost. It now waits 40 milliseconds at most. Two people who
+  start in the same place within that time both keep their text.
+- **Two people writing into one cell at the same moment see the same
+  value.** Their screens could keep different ones. The workbook whose value
+  landed last is now opened again by itself.
+- **What is typed while a document opens again no longer lands at its
+  start.** Nothing is taken until the document is there, and the reopening
+  waits for a pause in the typing (a minute at most).
+- **Closing a document without a connection keeps the last changes** (filex
+  0.76): they stay in this browser, encrypted if the folder is, and are
+  offered at the next opening there. What a crashed browser had typed
+  without a connection is still lost.
+- **A picture inserted while the connection is away is sent again** when it
+  is back, and the change that shows it waits for it.
+
 ### Changed
 
+- The message of a save refused because the file has changed also names a new
+  folder password as a possible reason.
 - acorn 8.19.2 (was 8.15.0).
+
+### On filex 0.57 to 0.75
+
+The app installs and edits as before, and what is not marked "filex 0.76"
+above holds, with these limits:
+
+- The app does not hear at once that the connection is lost: it says so only
+  when filex has dropped the page. What is typed while a change is on its
+  way without a connection can still be lost.
+- After a long cut filex may ask whether to send unsent changes. The editor
+  sends them itself, also when the answer is to throw them away.
+- On a phone, a person who may change the file sees the last save, as in
+  0.5.5. A person who may only read it follows the others.
 
 ## [0.5.5] - 2026-12-25
 
