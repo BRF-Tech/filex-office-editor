@@ -177,6 +177,7 @@ describe('what the bundle keeps', () => {
 describe("scripts edited by their text (rules.mjs EDITS)", () => {
   const API = 'web-apps/apps/api/documents/api.js';
   const CELL_SDK = 'sdkjs/cell/sdk-all.js';
+  const SLIDE_SDK = 'sdkjs/slide/sdk-all.js';
   const WORD_SDK = 'sdkjs/word/sdk-all.js';
   // createIframe() of ONLYOFFICE web-apps v10.0.0.169 (apps/api/documents/api.js, lines 1299-1302).
   const createIframe = [
@@ -258,6 +259,35 @@ describe("scripts edited by their text (rules.mjs EDITS)", () => {
       'return u.document.body},NMh:function(){}',
     ].join('');
     expect(() => editScript(CELL_SDK, parser + parser)).toThrow(/2 times/);
+  });
+
+  it('parses presentation clipboard HTML without reading a sandboxed iframe document', () => {
+    const source = [
+      'jbc:function(p,q,r){',
+      'var t=document.createElement("iframe");',
+      'var u=a.frames[this.qed];',
+      'this.tb.Dnb(AscCommon.kq.Jd,u.document.body,t,q)},Qgh:function(){}',
+    ].join('');
+    const r = editScript(SLIDE_SDK, source);
+    expect(r.text).toContain('new DOMParser().parseFromString(p,"text/html")');
+    expect(r.text).toContain('t.innerHTML=x.body.innerHTML');
+    expect(r.text).toContain('r(t,q,null)');
+    expect(r.text).toContain('this.tb.Dnb(AscCommon.kq.Jd,t,null,q)');
+    expect(r.text).not.toContain('a.frames');
+    expect(r.text).not.toContain('createElement("iframe")');
+    expect(r.changes).toEqual([expect.stringMatching(/presentation clipboard HTML/)]);
+    expect(EDITED_PATHS).toContain(SLIDE_SDK);
+  });
+
+  it('stops the presentation build when the clipboard parser is missing or moved', () => {
+    const missing = 'jbc:function(p,q,r){return p},Qgh:function(){}';
+    expect(() => editScript(SLIDE_SDK, missing)).toThrow(/0 times/);
+    const parser = [
+      'jbc:function(p,q,r){',
+      'var u=a.frames[this.qed];',
+      'return u.document.body},Qgh:function(){}',
+    ].join('');
+    expect(() => editScript(SLIDE_SDK, parser + parser)).toThrow(/2 times/);
   });
 
   it('declares what a module uses while it loads, after what it declares already', () => {

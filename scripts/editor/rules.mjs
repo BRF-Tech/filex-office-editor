@@ -320,6 +320,35 @@ const EDITS = [
     ].join('; '),
   },
   {
+    // The presentation editor has the same clipboard iframe and its own
+    // presentation importer and meta values.
+    path: 'sdkjs/slide/sdk-all.js',
+    re: /jbc:function\(p,q,r\)\{[\s\S]*?a\.frames\[this\.qed\][\s\S]*?\},Qgh:function/g,
+    replace: `jbc:function(p,q,r){
+      var x=new DOMParser().parseFromString(p,"text/html"),t=document.createElement("body");
+      if(x&&x.body){
+        t.innerHTML=x.body.innerHTML;
+        if(r)r(t,q,null),r=null;
+        else{
+          p=null;
+          var v=x.getElementsByTagName("meta");
+          for(var y=0;y<v.length;y++)if("ProgId"===v[y].getAttribute("name")){
+            var z=v[y].getAttribute("content");
+            null!==z&&(z.startsWith("Word")?p=h.ni:z.startsWith("Excel")?p=h.Xfd:z.startsWith("PowerPoint")&&(p=h.EJh))
+          }
+          this.rxc=p;
+          this.tb.Dnb(AscCommon.kq.Jd,t,null,q)
+        }
+      }
+      r&&r(null);
+      n.pgc()
+    },Qgh:function`,
+    why: [
+      'presentation clipboard HTML parsed without a sandboxed iframe and copied into the live document so style reads have a window',
+      'reading the iframe document violates filex\'s sandbox and freezes paste',
+    ].join('; '),
+  },
+  {
     // createIframe() gives the editor's iframe an empty inline handler, "for
     // Safari on Mac". filex serves an app's pages without 'unsafe-inline', so
     // script-src-attr refuses it in every deployment (Chromium reports the
