@@ -1,7 +1,7 @@
 {
   "manifest_version": 1,
   "name": "office-editor",
-  "version": "0.5.6",
+  "version": "0.5.7",
   "filex": ">=0.57.0",
   "label": {
     "en": "Office editor",
@@ -283,8 +283,8 @@
   ],
   "ui": {
     "bundle": {
-      "url": "https://github.com/BRF-Tech/filex-office-editor/releases/download/v0.5.6/ui.zip",
-      "sha256": "4949edb52c2b20bcb3db03535a087690e7bc4f28d1f56b5d85bb04238b3744d2"
+      "url": "https://github.com/BRF-Tech/filex-office-editor/releases/download/v0.5.7/ui.zip",
+      "sha256": "a52564dddb6d4c00621cd1d04825aec252c09d560baeba0ed82db57261fe2c75"
     },
     "csp": [
       "unsafe-eval",
