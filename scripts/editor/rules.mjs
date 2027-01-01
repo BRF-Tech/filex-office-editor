@@ -128,7 +128,7 @@ export const APPS = ['main', 'mobile'];
  * is part of the build's input, not the clock, so two builds agree: change
  * it together with html.mjs, storage.js or the rules below.
  */
-export const CHANGES_DATED = '2026-12-25';
+export const CHANGES_DATED = '2026-12-31';
 
 /**
  * Rules, first match wins. `drop` leaves a file out (`why` is counted in the
@@ -258,6 +258,38 @@ function namespaces(editor) {
  * filex/CHANGES.txt).
  */
 const EDITS = [
+  {
+    // Clipboard HTML and images went through a hidden iframe. In filex's
+    // sandbox, that iframe has an opaque origin, so reading its document
+    // throws a SecurityError and leaves the editor stuck in paste handling.
+    // Parse into a detached document, then move its body into the editor's
+    // document so imported nodes retain a live defaultView for style reads.
+    path: 'sdkjs/word/sdk-all.js',
+    re: /aYb:function\(p,r,t\)\{[\s\S]*?a\.frames\[this\.Znd\][\s\S]*?\},rkh:function/g,
+    replace: `aYb:function(p,r,t){
+      var x=new DOMParser().parseFromString(p,"text/html"),v=document.createElement("body");
+      if(x&&x.body){
+        v.innerHTML=x.body.innerHTML;
+        if(t)t(v,r,null),t=null;
+        else{
+          p=null;
+          var u=x.getElementsByTagName("meta");
+          for(var z=0;z<u.length;z++)if("ProgId"===u[z].getAttribute("name")){
+            var w=u[z].getAttribute("content");
+            null!==w&&(w.startsWith("Word")?p=g.Fi:w.startsWith("Excel")?p=g.Opd:w.startsWith("PowerPoint")&&(p=g.COh))
+          }
+          this.eFc=p;
+          this.sb.kLa(AscCommon.Bn.fh,v,null,r)
+        }
+      }
+      t&&t(null);
+      n.hoc()
+    },rkh:function`,
+    why: [
+      'clipboard HTML parsed without a sandboxed iframe and copied into the live document so style reads have a window',
+      'reading the iframe document violates filex\'s sandbox and freezes paste',
+    ].join('; '),
+  },
   {
     // createIframe() gives the editor's iframe an empty inline handler, "for
     // Safari on Mac". filex serves an app's pages without 'unsafe-inline', so
