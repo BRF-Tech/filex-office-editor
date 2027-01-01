@@ -417,6 +417,7 @@ npm run build         # node scripts/build-app.mjs: the app's bundle, dist/ui.zi
 npm run e2e           # node e2e/run.mjs: the bundle in Chromium, Firefox and WebKit
 node scripts/editor/scan-modules.mjs   # dist/editor: modules that use another without declaring it
 node e2e/late-modules.mjs              # the bundle with the editors' modules arriving in the worst order
+node e2e/paste.mjs                     # pasting from another page: formatting, pictures, hostile HTML
 ```
 
 ## The editor bundle

@@ -24,6 +24,7 @@
 // answer, and the editor registers the image itself.
 
 import { MEDIA_NAME } from '../frame-protocol';
+import type { PlacedImage } from '../bridge';
 import type { UploadAnswer } from './requests';
 
 /** c_oAscError.ID values the upload answers with (sdkjs common/errorCodes.js). */
@@ -114,5 +115,73 @@ export function uploadAnswer(inserted?: ImageInserted): (file: Blob) => UploadAn
     const url = URL.createObjectURL(f);
     inserted?.(name, f);
     return { status: 200, body: JSON.stringify({ [`media/${name}`]: url }) };
+  };
+}
+
+/** The picture a data: address holds, or null when it holds none the editor may take. */
+export function imageFromData(address: string): Blob | null {
+  const m = /^data:(image\/[a-z0-9.+-]+)((?:;[^;,]*)*),/i.exec(address);
+  if (!m || !TYPES[m[1].toLowerCase()]) return null;
+  const body = address.slice(m[0].length);
+  // Base64 is four characters for three bytes: over the limit is not decoded.
+  if (body.length > MAX_BYTES * 3) return null;
+  try {
+    const raw = decodeURIComponent(body);
+    const bin = /;base64$/i.test(m[2]) ? atob(raw) : raw;
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    return bytes.length > 0 && bytes.length <= MAX_BYTES ? new Blob([bytes], { type: m[1].toLowerCase() }) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A paste's HTML is one picture and nothing else ("Copy image" in a browser). */
+function onePicture(html: string): boolean {
+  const body = new DOMParser().parseFromString(html, 'text/html').body;
+  return body.querySelectorAll('img').length === 1 && (body.textContent ?? '').trim() === '';
+}
+
+/**
+ * "Copy image" in a browser puts the picture's address (HTML) and the picture
+ * itself (a file) on the clipboard, and the editor takes the HTML. The file is
+ * kept until the next paste, for when the address is out of reach. Only for
+ * HTML that is that one picture: beside a text Word puts a picture of the
+ * whole selection there.
+ */
+export class PastedPicture {
+  private file: Blob | null = null;
+  install(target: Pick<Window, 'addEventListener'>): void {
+    target.addEventListener('paste', (e) => this.take((e as ClipboardEvent).clipboardData), true);
+  }
+  take(data: Pick<DataTransfer, 'files' | 'getData'> | null): void {
+    const files = Array.from(data?.files ?? []).filter((f) => f.type.startsWith('image/'));
+    const html = files.length === 1 ? (data?.getData('text/html') ?? '') : '';
+    this.file = html && onePicture(html) ? files[0] : null;
+  }
+  /** The file, once. */
+  get(): Blob | null {
+    const f = this.file;
+    this.file = null;
+    return f;
+  }
+}
+
+/**
+ * The pictures of pasted HTML (bridge.ts "imgurls"). One written into the
+ * HTML (data:) is kept in the page as an inserted one is. One on a web server
+ * is not fetched: the app has no way out to the network, by its policy. The
+ * clipboard's own copy of it (`copied`) takes its place where there is one.
+ */
+export function pastedImages(inserted?: ImageInserted, copied?: PastedPicture): (addresses: string[]) => Promise<(PlacedImage | null)[]> {
+  return async (addresses) => {
+    const file = copied?.get() ?? null;
+    return addresses.map((a) => {
+      const f = imageFromData(a) ?? (addresses.length === 1 ? file : null);
+      const ext = f && f.size <= MAX_BYTES ? imageExt(f) : null;
+      if (!f || !ext) return null;
+      const name = randomName(ext);
+      inserted?.(name, f);
+      return { url: URL.createObjectURL(f), path: `media/${name}` };
+    });
   };
 }

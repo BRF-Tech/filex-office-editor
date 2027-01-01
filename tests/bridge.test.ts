@@ -619,7 +619,7 @@ describe('what the bridge refuses to guess', () => {
   it('says what it does not do yet instead of answering wrongly', () => {
     const s = new Session();
     const a = s.join('A');
-    a.bridge.fromEditor({ type: 'openDocument', message: { c: 'imgurls' } });
+    a.bridge.fromEditor({ type: 'openDocument', message: { c: 'reopen' } });
     a.bridge.fromEditor({ type: 'saveChanges', changes: [1, 2, 3] });
     expect(s.notices.map((n) => [n.what, n.detail])).toEqual([
       ['unsupported', 'openDocument'],

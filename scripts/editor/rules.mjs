@@ -251,6 +251,49 @@ function namespaces(editor) {
 }
 
 /**
+ * The edit of one editor's clipboard reader: the HTML is parsed into an inert
+ * document, and its body is put into the page behind a closed shadow root.
+ * There the importer's getComputedStyle gives what the clipboard's own styles
+ * say (Excel and Word put a cell's colours and bold into classes; an element
+ * outside the page has no computed style at all, not even for <b>), and those
+ * styles reach nothing of the editor's. What could run or load a page is left
+ * out first; filex's policy refuses it too.
+ */
+function clipboardHtml({ editor, fn, args, next, frame, kept, progId, ids, paste, done }) {
+  const [html, text, cb] = args.split(',');
+  return {
+    path: `sdkjs/${editor}/sdk-all.js`,
+    re: new RegExp(`${fn}:function\\(${args}\\)\\{[\\s\\S]*?a\\.frames\\[this\\.${frame}\\][\\s\\S]*?\\},${next}:function`, 'g'),
+    replace: () => `${fn}:function(${args}){
+      var fxDoc=new DOMParser().parseFromString(${html},"text/html"),fxBox=document.getElementById(this.${frame});
+      fxDoc.querySelectorAll("script,iframe,frame,object,embed,link,base").forEach(function(e){e.remove()});
+      fxDoc.querySelectorAll("*").forEach(function(e){Array.from(e.attributes).forEach(function(x){/^on/i.test(x.name)&&e.removeAttribute(x.name)})});
+      fxBox&&fxBox.remove();
+      fxBox=document.createElement("div");
+      fxBox.id=this.${frame};
+      fxBox.setAttribute("aria-hidden","true");
+      fxBox.style.cssText="all:initial;position:absolute;top:-100px;left:0;width:10000px;height:100px;overflow:hidden;z-index:-1000";
+      document.body.appendChild(fxBox);
+      this.${kept}=fxBox;
+      var fxRoot=fxBox.attachShadow({mode:"closed"}),fxBody=document.importNode(fxDoc.body,true),fxId=null;
+      fxDoc.head.querySelectorAll("style").forEach(function(e){fxRoot.appendChild(document.importNode(e,true))});
+      fxRoot.appendChild(fxBody);
+      if(${cb})${cb}(fxBody,${text},fxBox);
+      else{
+        fxDoc.querySelectorAll("meta[name=ProgId]").forEach(function(e){
+          var v=e.getAttribute("content")||"";
+          v.startsWith("Word")?fxId=${ids[0]}:v.startsWith("Excel")?fxId=${ids[1]}:v.startsWith("PowerPoint")&&(fxId=${ids[2]})
+        });
+        this.${progId}=fxId;
+        ${paste},fxBody,fxBox,${text})
+      }
+      ${done}
+    },${next}:function`,
+    why: `the clipboard's HTML is parsed without an iframe, whose document filex's sandbox does not let the editor read: pasting froze the ${editor} editor`,
+  };
+}
+
+/**
  * Edits of a script's text, made after the rules above (on the served name):
  * each pattern must match exactly once - an upstream release that moves or
  * drops the line stops the build instead of passing unedited - and is
@@ -258,96 +301,13 @@ function namespaces(editor) {
  * filex/CHANGES.txt).
  */
 const EDITS = [
-  {
-    // Clipboard HTML and images went through a hidden iframe. In filex's
-    // sandbox, that iframe has an opaque origin, so reading its document
-    // throws a SecurityError and leaves the editor stuck in paste handling.
-    // Parse into a detached document, then move its body into the editor's
-    // document so imported nodes retain a live defaultView for style reads.
-    path: 'sdkjs/word/sdk-all.js',
-    re: /aYb:function\(p,r,t\)\{[\s\S]*?a\.frames\[this\.Znd\][\s\S]*?\},rkh:function/g,
-    replace: `aYb:function(p,r,t){
-      var x=new DOMParser().parseFromString(p,"text/html"),v=document.createElement("body");
-      if(x&&x.body){
-        v.innerHTML=x.body.innerHTML;
-        if(t)t(v,r,null),t=null;
-        else{
-          p=null;
-          var u=x.getElementsByTagName("meta");
-          for(var z=0;z<u.length;z++)if("ProgId"===u[z].getAttribute("name")){
-            var w=u[z].getAttribute("content");
-            null!==w&&(w.startsWith("Word")?p=g.Fi:w.startsWith("Excel")?p=g.Opd:w.startsWith("PowerPoint")&&(p=g.COh))
-          }
-          this.eFc=p;
-          this.sb.kLa(AscCommon.Bn.fh,v,null,r)
-        }
-      }
-      t&&t(null);
-      n.hoc()
-    },rkh:function`,
-    why: [
-      'clipboard HTML parsed without a sandboxed iframe and copied into the live document so style reads have a window',
-      'reading the iframe document violates filex\'s sandbox and freezes paste',
-    ].join('; '),
-  },
-  {
-    // The spreadsheet editor has the same clipboard iframe as Word, with its
-    // own importer and meta values.
-    path: 'sdkjs/cell/sdk-all.js',
-    re: /G5b:function\(q,r,t\)\{[\s\S]*?a\.frames\[this\.azd\][\s\S]*?\},NMh:function/g,
-    replace: `G5b:function(q,r,t){
-      var y=new DOMParser().parseFromString(q,"text/html"),k=document.createElement("body");
-      if(y&&y.body){
-        k.innerHTML=y.body.innerHTML;
-        if(t)t(k,r,null),t=null;
-        else{
-          q=null;
-          var w=y.getElementsByTagName("meta");
-          for(var v=0;v<w.length;v++)if("ProgId"===w[v].getAttribute("name")){
-            var x=w[v].getAttribute("content");
-            null!==x&&(x.startsWith("Word")?q=h.Uj:x.startsWith("Excel")?q=h.Ttc:x.startsWith("PowerPoint")&&(q=h.wfi))
-          }
-          this.p0b=q;
-          this.Rb.aCb(AscCommon.Rr.pp,k,null,r)
-        }
-      }
-      t&&t(null);
-      p.Vxc()
-    },NMh:function`,
-    why: [
-      'spreadsheet clipboard HTML parsed without a sandboxed iframe and copied into the live document so style reads have a window',
-      'reading the iframe document violates filex\'s sandbox and freezes paste',
-    ].join('; '),
-  },
-  {
-    // The presentation editor has the same clipboard iframe and its own
-    // presentation importer and meta values.
-    path: 'sdkjs/slide/sdk-all.js',
-    re: /jbc:function\(p,q,r\)\{[\s\S]*?a\.frames\[this\.qed\][\s\S]*?\},Qgh:function/g,
-    replace: `jbc:function(p,q,r){
-      var x=new DOMParser().parseFromString(p,"text/html"),t=document.createElement("body");
-      if(x&&x.body){
-        t.innerHTML=x.body.innerHTML;
-        if(r)r(t,q,null),r=null;
-        else{
-          p=null;
-          var v=x.getElementsByTagName("meta");
-          for(var y=0;y<v.length;y++)if("ProgId"===v[y].getAttribute("name")){
-            var z=v[y].getAttribute("content");
-            null!==z&&(z.startsWith("Word")?p=h.ni:z.startsWith("Excel")?p=h.Xfd:z.startsWith("PowerPoint")&&(p=h.EJh))
-          }
-          this.rxc=p;
-          this.tb.Dnb(AscCommon.kq.Jd,t,null,q)
-        }
-      }
-      r&&r(null);
-      n.pgc()
-    },Qgh:function`,
-    why: [
-      'presentation clipboard HTML parsed without a sandboxed iframe and copied into the live document so style reads have a window',
-      'reading the iframe document violates filex\'s sandbox and freezes paste',
-    ].join('; '),
-  },
+  // Clipboard HTML went through a hidden iframe. In filex's sandbox that
+  // iframe has an opaque origin of its own, so reading its document throws and
+  // leaves the editor stuck in paste handling (PR #24). The names are the
+  // ones sdkjs's build gives each editor.
+  clipboardHtml({ editor: 'word', fn: 'aYb', args: 'p,r,t', next: 'rkh', frame: 'Znd', kept: 'q4a', progId: 'eFc', ids: ['g.Fi', 'g.Opd', 'g.COh'], paste: 'this.sb.kLa(AscCommon.Bn.fh', done: 'n.hoc()' }),
+  clipboardHtml({ editor: 'cell', fn: 'G5b', args: 'q,r,t', next: 'NMh', frame: 'azd', kept: 'T9a', progId: 'p0b', ids: ['h.Uj', 'h.Ttc', 'h.wfi'], paste: 'this.Rb.aCb(AscCommon.Rr.pp', done: 'p.Vxc()' }),
+  clipboardHtml({ editor: 'slide', fn: 'jbc', args: 'p,q,r', next: 'Qgh', frame: 'qed', kept: 'mZa', progId: 'rxc', ids: ['h.ni', 'h.Xfd', 'h.EJh'], paste: 'this.tb.Dnb(AscCommon.kq.Jd', done: 'n.pgc()' }),
   {
     // createIframe() gives the editor's iframe an empty inline handler, "for
     // Safari on Mac". filex serves an app's pages without 'unsafe-inline', so

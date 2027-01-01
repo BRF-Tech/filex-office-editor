@@ -136,6 +136,15 @@ export interface BridgeHost {
   notice?(what: string, detail?: unknown): void;
 }
 
+/** A picture kept in the page: `path` is its name in the document ("media/<name>"). */
+export interface PlacedImage {
+  url: string;
+  path: string;
+}
+
+/** The Document Server's code for a picture it could not fetch (c_oAscServerError.UploadURL). */
+const ERR_UPLOAD_URL = -104;
+
 export interface BridgeOptions {
   me: BridgeMember;
   editorType: EditorType;
@@ -146,6 +155,12 @@ export interface BridgeOptions {
   host: BridgeHost;
   /** The editor cuts its change batches at this many bytes (sdkjs default 1.5 MB). */
   maxPayload?: number;
+  /**
+   * The pictures of what the person pasted, asked for by address (openDocument
+   * "imgurls"): each one's name in the document and an address in this page,
+   * or null for one that cannot be had here.
+   */
+  images?: (addresses: string[]) => Promise<(PlacedImage | null)[]>;
   /** The name the keeper shows in the editor's list of people. */
   keeperName?: string;
   /** The document id the editor was configured with. */
@@ -628,10 +643,34 @@ export class OfficeBridge {
       case 'message':
         // Acknowledged, logged or idle-tracked by a Document Server; chat is off.
         return;
+      case 'openDocument':
+        this.onOpenDocument(msg);
+        return;
       default:
-        // openDocument (images by address), rpc: not in the prototype.
+        // rpc: not in the prototype.
         this.notice('unsupported', msg.type);
     }
+  }
+
+  /**
+   * Pasted HTML names its pictures by address, and the editor asks the server
+   * to fetch them; it shows "Loading Image" and takes no key until it is
+   * answered, so every question gets an answer. As the Document Server's:
+   * one entry for each address, "error" for one that could not be had.
+   */
+  private onOpenDocument(msg: EditorMessage): void {
+    const m = (msg.message ?? {}) as { c?: unknown; data?: unknown };
+    if (m.c !== 'imgurls' || !Array.isArray(m.data) || !this.o.images) {
+      this.notice('unsupported', msg.type);
+      return;
+    }
+    const asked = m.data.map(String);
+    const answer = (got: (PlacedImage | null)[]) => {
+      const urls = asked.map((_, i) => got[i] ?? { url: 'error', path: 'error' });
+      const error = asked.some((_, i) => !got[i]) ? ERR_UPLOAD_URL : 0;
+      this.send({ type: 'documentOpen', data: { type: 'imgurls', status: 'ok', data: { error, urls } } });
+    };
+    this.o.images(asked).then(answer, () => answer([]));
   }
 
   private answerAuth(): void {

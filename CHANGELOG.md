@@ -9,6 +9,20 @@ update.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Pasting from another page or program no longer freezes the editor**, in
+  documents, workbooks and presentations ([#24](https://github.com/BRF-Tech/filex-office-editor/pull/24),
+  found and first fixed by @cduggan1). ONLYOFFICE reads the clipboard's HTML
+  through a hidden frame, which filex's sandbox does not let it open. The
+  HTML is now read in the page, with its formatting: bold, colours and cell
+  fills come along, also where Excel and Word keep them in classes. Nothing
+  in the clipboard can run or restyle the editor.
+- **Pasted pictures arrive**: one inside the copied text, a screenshot, and
+  "Copy image" in a browser. Before, the editor stayed at "Loading Image". A
+  picture that is only an address on a web server is left out, because the
+  app has no way out to the network; the text beside it comes.
+
 ## [0.5.6] - 2026-12-30
 
 For filex 0.57.0 or later, as 0.5.5, asking for the same permissions:

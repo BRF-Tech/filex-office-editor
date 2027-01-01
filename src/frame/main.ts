@@ -41,7 +41,7 @@ import { pickSettings, readSettings } from '../settings';
 import { BridgeSocketPort, createSocketIo, installSocketIo } from '../shim';
 import { keepPicturesLocal, loadedFonts, retry, takeOverDownloads, trimDownloadFormats, type ExportJob } from './export';
 import { holdScripts } from './hold';
-import { keepImagesInPage, uploadAnswer } from './images';
+import { keepImagesInPage, PastedPicture, pastedImages, uploadAnswer } from './images';
 import { followOnPhone, keepLiveViewing, webAppsChoseFast } from './live-viewer';
 import { LoadedFonts, watchRequests } from './requests';
 import { LockRequests } from './ask-lock';
@@ -138,6 +138,9 @@ const settingsReady = new Promise<void>((resolve) => {
   setTimeout(resolve, SETTINGS_WAIT_MS);
 });
 
+const pastedPicture = new PastedPicture();
+pastedPicture.install(window);
+
 /** The font files the editor has loaded (requests.ts), for a PDF. */
 const editorFonts = new LoadedFonts();
 
@@ -217,6 +220,7 @@ function begin(): void {
     build: __OO_BUILD__,
     documentUrls,
     docId: open.key,
+    images: pastedImages(imageInserted, pastedPicture),
     keeperName: 'filex',
     together: !!open.together,
     host: s.host({
