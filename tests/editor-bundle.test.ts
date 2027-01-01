@@ -176,6 +176,9 @@ describe('what the bundle keeps', () => {
 
 describe("scripts edited by their text (rules.mjs EDITS)", () => {
   const API = 'web-apps/apps/api/documents/api.js';
+  const CELL_SDK = 'sdkjs/cell/sdk-all.js';
+  const SLIDE_SDK = 'sdkjs/slide/sdk-all.js';
+  const WORD_SDK = 'sdkjs/word/sdk-all.js';
   // createIframe() of ONLYOFFICE web-apps v10.0.0.169 (apps/api/documents/api.js, lines 1299-1302).
   const createIframe = [
     '        iframe.allowFullscreen = true;',
@@ -196,6 +199,95 @@ describe("scripts edited by their text (rules.mjs EDITS)", () => {
   it('stops the build when the line is not there exactly once (an upstream release moved it)', () => {
     expect(() => editScript(API, 'iframe.setAttribute("allow", "x");\n')).toThrow(/0 times/);
     expect(() => editScript(API, createIframe + createIframe)).toThrow(/2 times/);
+  });
+
+  it('parses clipboard HTML without reading a sandboxed iframe document', () => {
+    const source = [
+      'aYb:function(p,r,t){',
+      'var q=document.createElement("iframe");',
+      'var v=a.frames[this.Znd];',
+      'if(v&&v.document)v.document.write(p);',
+      'this.sb.kLa(AscCommon.Bn.fh,v.document.body,q,r)},rkh:function(){}',
+    ].join('');
+    const r = editScript(WORD_SDK, source);
+    expect(r.text).toContain('new DOMParser().parseFromString(p,"text/html")');
+    expect(r.text).toContain('document.createElement("body")');
+    expect(r.text).toContain('v.innerHTML=x.body.innerHTML');
+    expect(r.text).toContain('t(v,r,null)');
+    expect(r.text).toContain('this.sb.kLa(AscCommon.Bn.fh,v,null,r)');
+    expect(r.text).not.toContain('a.frames');
+    expect(r.text).not.toContain('createElement("iframe")');
+    expect(r.changes).toEqual([expect.stringMatching(/live document/)]);
+    expect(EDITED_PATHS).toContain(WORD_SDK);
+  });
+
+  it('stops the build when the clipboard parser is missing or moved', () => {
+    const missing = 'aYb:function(p,r,t){return p},rkh:function(){}';
+    expect(() => editScript(WORD_SDK, missing)).toThrow(/0 times/);
+    const parser = [
+      'aYb:function(p,r,t){',
+      'var v=a.frames[this.Znd];',
+      'return v.document.body},rkh:function(){}',
+    ].join('');
+    expect(() => editScript(WORD_SDK, parser + parser)).toThrow(/2 times/);
+  });
+
+  it('parses spreadsheet clipboard HTML without reading a sandboxed iframe document', () => {
+    const source = [
+      'G5b:function(q,r,t){',
+      'var k=document.createElement("iframe");',
+      'var u=a.frames[this.azd];',
+      'this.Rb.aCb(AscCommon.Rr.pp,u.document.body,k,r)},NMh:function(){}',
+    ].join('');
+    const r = editScript(CELL_SDK, source);
+    expect(r.text).toContain('new DOMParser().parseFromString(q,"text/html")');
+    expect(r.text).toContain('k.innerHTML=y.body.innerHTML');
+    expect(r.text).toContain('t(k,r,null)');
+    expect(r.text).toContain('this.Rb.aCb(AscCommon.Rr.pp,k,null,r)');
+    expect(r.text).not.toContain('a.frames');
+    expect(r.text).not.toContain('createElement("iframe")');
+    expect(r.changes).toEqual([expect.stringMatching(/spreadsheet clipboard HTML/)]);
+    expect(EDITED_PATHS).toContain(CELL_SDK);
+  });
+
+  it('stops the spreadsheet build when the clipboard parser is missing or moved', () => {
+    const missing = 'G5b:function(q,r,t){return q},NMh:function(){}';
+    expect(() => editScript(CELL_SDK, missing)).toThrow(/0 times/);
+    const parser = [
+      'G5b:function(q,r,t){',
+      'var u=a.frames[this.azd];',
+      'return u.document.body},NMh:function(){}',
+    ].join('');
+    expect(() => editScript(CELL_SDK, parser + parser)).toThrow(/2 times/);
+  });
+
+  it('parses presentation clipboard HTML without reading a sandboxed iframe document', () => {
+    const source = [
+      'jbc:function(p,q,r){',
+      'var t=document.createElement("iframe");',
+      'var u=a.frames[this.qed];',
+      'this.tb.Dnb(AscCommon.kq.Jd,u.document.body,t,q)},Qgh:function(){}',
+    ].join('');
+    const r = editScript(SLIDE_SDK, source);
+    expect(r.text).toContain('new DOMParser().parseFromString(p,"text/html")');
+    expect(r.text).toContain('t.innerHTML=x.body.innerHTML');
+    expect(r.text).toContain('r(t,q,null)');
+    expect(r.text).toContain('this.tb.Dnb(AscCommon.kq.Jd,t,null,q)');
+    expect(r.text).not.toContain('a.frames');
+    expect(r.text).not.toContain('createElement("iframe")');
+    expect(r.changes).toEqual([expect.stringMatching(/presentation clipboard HTML/)]);
+    expect(EDITED_PATHS).toContain(SLIDE_SDK);
+  });
+
+  it('stops the presentation build when the clipboard parser is missing or moved', () => {
+    const missing = 'jbc:function(p,q,r){return p},Qgh:function(){}';
+    expect(() => editScript(SLIDE_SDK, missing)).toThrow(/0 times/);
+    const parser = [
+      'jbc:function(p,q,r){',
+      'var u=a.frames[this.qed];',
+      'return u.document.body},Qgh:function(){}',
+    ].join('');
+    expect(() => editScript(SLIDE_SDK, parser + parser)).toThrow(/2 times/);
   });
 
   it('declares what a module uses while it loads, after what it declares already', () => {
