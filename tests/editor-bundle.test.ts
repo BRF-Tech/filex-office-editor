@@ -176,6 +176,7 @@ describe('what the bundle keeps', () => {
 
 describe("scripts edited by their text (rules.mjs EDITS)", () => {
   const API = 'web-apps/apps/api/documents/api.js';
+  const CELL_SDK = 'sdkjs/cell/sdk-all.js';
   const WORD_SDK = 'sdkjs/word/sdk-all.js';
   // createIframe() of ONLYOFFICE web-apps v10.0.0.169 (apps/api/documents/api.js, lines 1299-1302).
   const createIframe = [
@@ -228,6 +229,35 @@ describe("scripts edited by their text (rules.mjs EDITS)", () => {
       'return v.document.body},rkh:function(){}',
     ].join('');
     expect(() => editScript(WORD_SDK, parser + parser)).toThrow(/2 times/);
+  });
+
+  it('parses spreadsheet clipboard HTML without reading a sandboxed iframe document', () => {
+    const source = [
+      'G5b:function(q,r,t){',
+      'var k=document.createElement("iframe");',
+      'var u=a.frames[this.azd];',
+      'this.Rb.aCb(AscCommon.Rr.pp,u.document.body,k,r)},NMh:function(){}',
+    ].join('');
+    const r = editScript(CELL_SDK, source);
+    expect(r.text).toContain('new DOMParser().parseFromString(q,"text/html")');
+    expect(r.text).toContain('k.innerHTML=y.body.innerHTML');
+    expect(r.text).toContain('t(k,r,null)');
+    expect(r.text).toContain('this.Rb.aCb(AscCommon.Rr.pp,k,null,r)');
+    expect(r.text).not.toContain('a.frames');
+    expect(r.text).not.toContain('createElement("iframe")');
+    expect(r.changes).toEqual([expect.stringMatching(/spreadsheet clipboard HTML/)]);
+    expect(EDITED_PATHS).toContain(CELL_SDK);
+  });
+
+  it('stops the spreadsheet build when the clipboard parser is missing or moved', () => {
+    const missing = 'G5b:function(q,r,t){return q},NMh:function(){}';
+    expect(() => editScript(CELL_SDK, missing)).toThrow(/0 times/);
+    const parser = [
+      'G5b:function(q,r,t){',
+      'var u=a.frames[this.azd];',
+      'return u.document.body},NMh:function(){}',
+    ].join('');
+    expect(() => editScript(CELL_SDK, parser + parser)).toThrow(/2 times/);
   });
 
   it('declares what a module uses while it loads, after what it declares already', () => {

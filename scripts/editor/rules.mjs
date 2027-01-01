@@ -291,6 +291,35 @@ const EDITS = [
     ].join('; '),
   },
   {
+    // The spreadsheet editor has the same clipboard iframe as Word, with its
+    // own importer and meta values.
+    path: 'sdkjs/cell/sdk-all.js',
+    re: /G5b:function\(q,r,t\)\{[\s\S]*?a\.frames\[this\.azd\][\s\S]*?\},NMh:function/g,
+    replace: `G5b:function(q,r,t){
+      var y=new DOMParser().parseFromString(q,"text/html"),k=document.createElement("body");
+      if(y&&y.body){
+        k.innerHTML=y.body.innerHTML;
+        if(t)t(k,r,null),t=null;
+        else{
+          q=null;
+          var w=y.getElementsByTagName("meta");
+          for(var v=0;v<w.length;v++)if("ProgId"===w[v].getAttribute("name")){
+            var x=w[v].getAttribute("content");
+            null!==x&&(x.startsWith("Word")?q=h.Uj:x.startsWith("Excel")?q=h.Ttc:x.startsWith("PowerPoint")&&(q=h.wfi))
+          }
+          this.p0b=q;
+          this.Rb.aCb(AscCommon.Rr.pp,k,null,r)
+        }
+      }
+      t&&t(null);
+      p.Vxc()
+    },NMh:function`,
+    why: [
+      'spreadsheet clipboard HTML parsed without a sandboxed iframe and copied into the live document so style reads have a window',
+      'reading the iframe document violates filex\'s sandbox and freezes paste',
+    ].join('; '),
+  },
+  {
     // createIframe() gives the editor's iframe an empty inline handler, "for
     // Safari on Mac". filex serves an app's pages without 'unsafe-inline', so
     // script-src-attr refuses it in every deployment (Chromium reports the
